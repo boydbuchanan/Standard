@@ -1,12 +1,13 @@
 -- Standard: the screen layouts everyone gets: Action Pads, Action Bars, and Action Bars in Active.
--- Arranged by hand in Edit Mode, then tidied: things a hair off centre or level are put there, and the
--- class bars share one spot. Only the saved Edit Mode layouts are written; the game does all the moving.
+-- Arranged by hand in Edit Mode, then tidied: things a hair off centre or level are put there, the
+-- class bars share one spot, the target is level with you and the same size, and your buffs stand on
+-- your frame in all three. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 5 -- raise this when a layout changes, and it is written again
+local VERSION = 6 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
@@ -18,16 +19,16 @@ local COMMON = { -- the same in all three, unless one says otherwise below
     { 1, nil, "TOPRIGHT", "BOTTOMRIGHT", -24, 11, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1 } },
     { 2, nil, "TOPRIGHT", "TOPRIGHT", 0, 0, default = true, set = { [0] = 0, [1] = 0, [2] = 5, [3] = 5 } },
     { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 1, [16] = 0 } },
-    { 3, 2, "TOPRIGHT", "TOPRIGHT", -258, -174, set = { [2] = 0, [16] = 0 } },
+    { 3, 2, "TOPRIGHT", "TOPRIGHT", -258, -174, set = { [2] = 0, [16] = 0 } }, -- level with you
     { 3, 3, "TOPRIGHT", "TOPRIGHT", -308, -106, set = { [2] = 0, [3] = 0, [16] = 0 } },
     { 3, 4, "TOPLEFT", "TOPLEFT", 0, -184, set = { [4] = 0, [5] = 0, [6] = 0, [10] = 26, [11] = 8, [12] = 0, [14] = 1, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
     { 3, 5, "TOPLEFT", "TOPRIGHT", 0, -5, to = "CompactRaidFrameManager", default = true, set = { [9] = 0, [10] = 26, [11] = 8, [12] = 0, [13] = 0, [14] = 0, [15] = 5, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
     { 3, 6, "RIGHT", "RIGHT", 0, 0, default = true, set = { [3] = 0, [7] = 1, [16] = 0 } },
     { 3, 7, "RIGHT", "RIGHT", 0, 0, default = true, set = { [10] = 26, [11] = 8, [12] = 0, [17] = 1, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
-    { 3, 8, "TOPLEFT", "BOTTOMLEFT", 20, -30, to = "PlayerFrame", set = { [16] = 0 } },
+    { 3, 8, "BOTTOMLEFT", "BOTTOMRIGHT", 0, -6, to = "PetActionBar", set = { [16] = 0 } }, -- beside its bar
     { 4, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
     { 5, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
-    { 6, 1, "TOPLEFT", "TOPLEFT", 0, 0, set = { [0] = 0, [1] = 0, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } },
+    { 6, 1, "BOTTOMLEFT", "TOPLEFT", 20, -12, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } },
     { 6, 2, "TOPRIGHT", "TOPRIGHT", -276, 0, set = { [0] = 0, [1] = 0, [2] = 0, [4] = 8, [5] = 5, [6] = 5, [10] = 1 } },
     { 6, 3, "TOP", "TOP", 0, -25, default = true, set = { [0] = 0, [1] = 0, [2] = 1, [3] = 11, [5] = 5, [6] = 5, [8] = 0, [9] = 1 } },
     { 7, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
@@ -73,9 +74,12 @@ local KINDS = {
         { 0, 13, "BOTTOM", "BOTTOM", 0, 121, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
         { 25, nil, "BOTTOM", "BOTTOM", 0, 121 },
         { 15, 1, "BOTTOM", "BOTTOM", 0, 50, set = { [3] = 10 } },
-        { 29, 1, "BOTTOM", "BOTTOM", -108, 155, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 2, "BOTTOM", "BOTTOM", 108, 155, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 3, "BOTTOM", "BOTTOM", 0, 173, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 1, "BOTTOMLEFT", "TOPLEFT", 0, 4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 2, "TOPRIGHT", "BOTTOMRIGHT", 0, -4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "BOTTOM", "BOTTOM", -481.8, 482, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 3, 1, "TOPLEFT", "TOPLEFT", 104, -168, set = { [1] = 1, [16] = 0 } },
+        { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 0 } },
+        { 3, 3, "BOTTOMRIGHT", "BOTTOMLEFT", 31.5, 4, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
     },
     -- Each bar is the middle of its pad (Clusters.lua draws them).
     pads = {
@@ -89,12 +93,9 @@ local KINDS = {
         { 15, 1, "BOTTOM", "BOTTOM", 0, 8, set = { [3] = 10 } },
         { 25, nil, "BOTTOM", "BOTTOM", 0, 30 },
         { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 2, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 3, "TOPLEFT", "TOPLEFT", 149.3, -380.7, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 1, nil, "TOPRIGHT", "BOTTOMRIGHT", -4, 2, to = "PetFrame", set = { [0] = 0, [1] = 0, [2] = 1 } },
-        { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 0, [16] = 0 } },
+        { 29, 2, "TOPLEFT", "TOPLEFT", 149.3, -308.4, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
         { 3, 4, "TOPLEFT", "TOPLEFT", 25.3, -151.7, set = { [4] = 0, [5] = 0, [6] = 0, [10] = 26, [11] = 8, [12] = 0, [14] = 1, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
-        { 3, 8, "TOPLEFT", "TOPLEFT", 225.2, -256.2, set = { [16] = 0 } },
         { 13, nil, "BOTTOMLEFT", "BOTTOMLEFT", 125.1, 31.4, set = { [0] = 0, [1] = 0, [2] = 6 } },
     },
 }
@@ -114,10 +115,11 @@ local ACTIVE = {
     { 15, 1, "BOTTOM", "BOTTOM", 0, 0, set = { [3] = 10 } },
     { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = SWING },
     { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerRangedFrame", set = SWING },
-    { 29, 3, "LEFT", "RIGHT", -17.8, 13.2, to = "PlayerFrame", set = SWING },
-    { 3, 1, "TOPLEFT", "TOPLEFT", 102.2, -166.6, set = { [1] = 1, [16] = 2 } },
-    { 3, 8, "TOPLEFT", "TOPLEFT", 120, -385, set = { [16] = 0 } },
-    { 6, 1, "BOTTOMLEFT", "TOPLEFT", 21.8, -13.4, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } },
+    { 29, 3, "TOPLEFT", "TOPLEFT", 124, -308.6, set = SWING },
+    { 3, 1, "TOPLEFT", "TOPLEFT", 104, -168, set = { [1] = 1, [16] = 2 } },
+    { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 2 } },
+    { 3, 3, "BOTTOMLEFT", "TOPLEFT", 4.5, -26, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
+    { 3, 8, "BOTTOMRIGHT", "TOPRIGHT", 4, -2, to = "MainActionBar", set = { [16] = 0 } },
     { 13, nil, "LEFT", "LEFT", 0, -211.3, set = { [0] = 0, [1] = 0, [2] = 6 } },
 }
 

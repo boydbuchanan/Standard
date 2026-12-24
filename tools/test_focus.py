@@ -60,6 +60,8 @@ local function frame(kind, name)
     function f:Show() self.shown = true end
     function f:Hide() self.shown = false end
     function f:IsForbidden() return false end
+    function f:GetParent() return self.parent end
+    function f:GetEffectiveAlpha() return self.alpha or 1 end
     function f:IsProtected() return false end
     function f:GetID() return self.id or 0 end
     function f:IsObjectType(t) return t == self.kind end
@@ -84,6 +86,7 @@ local function frame(kind, name)
 end
 function CreateFrame(kind, name) return frame(kind, name) end
 UIParent = frame("Frame")
+StandardDB = {}
 
 entered = {}
 -- A window of the game's, and a button in it at (x, y).
@@ -307,6 +310,118 @@ tick()
 check("closing the window puts down what was picked up",
       g.held is None and list(g.asked.values()) == [True, False, True, False])
 check("and the shoulders target again", all(g.bound(k) is None for k in ("PADLSHOULDER", "9", "PADRSHOULDER", "0")))
+
+# A window like the character window: tabs down its side that are not buttons, told apart by their
+# picture, and known to the game only by its list of windows.
+lua.execute("""
+tabbed = {}
+CharacterFrame = window("CharacterFrame") CharacterFrame.shown = true
+UIPanelWindows = { CharacterFrame = {} }
+head = button(CharacterFrame, "CharacterHeadSlot", 100, 300)
+higher = button(CharacterFrame, "SomethingAbove", 200, 390)
+hidden = button(CharacterFrame, "Faded", 100, 320) hidden.alpha = 0
+local function sideTab(y, on)
+    local t = CreateFrame("Frame")
+    t.parent, t.x, t.y = CharacterFrame, 400, y
+    t.GetFinalIconAnchorOffsets = function() end
+    t.SelectedTexture = { IsShown = function() return t.selected end }
+    t.selected = on
+    t.scripts.OnMouseUp = function(self, mouse, upInside)
+        tabbed[#tabbed + 1] = self
+        for _, other in ipairs(sideTabs) do other.selected = other == self end
+    end
+    CharacterFrame.children[#CharacterFrame.children + 1] = t
+    return t
+end
+sideTabs = {}
+sideTabs[1], sideTabs[2], sideTabs[3] = sideTab(360, true), sideTab(300, false), sideTab(240, false)
+""")
+tick()
+
+
+def shoulder(way):
+    """What a shoulder press does: our secure button's click, then what follows it."""
+    b = g.named["StandardTab" + way]
+    b.scripts.PostClick(b)
+
+
+check("a window the game only lists takes the D-pad, starting on the head slot",
+      g.bound("PADDUP") == "StandardFocusUp" and name() == "CharacterHeadSlot")
+press("PADDUP")
+press("PADDUP")
+check("a button that cannot be seen is passed over", name() != "Faded")
+check("side tabs are turned by the shoulders", g.bound("PADRSHOULDER") == "StandardTabNext"
+      and g.named["StandardTabNext"].attributes.clickbutton is None)
+shoulder("Next")
+check("down the side, by what the mouse would run", g.rawequal(g.tabbed[1], g.sideTabs[2]))
+tick()
+shoulder("Previous")
+check("and back", g.rawequal(g.tabbed[2], g.sideTabs[1]))
+tick()
+for way in ("PADDRIGHT", "PADDRIGHT", "PADDRIGHT"):
+    press(way)
+check("the glow reaches a side tab", g.named["StandardSelectButton"].tap is not None)
+press("PADDDOWN")
+a = g.named["StandardSelectButton"]
+a.scripts.PostClick(a)
+check("and A presses it", g.rawequal(g.tabbed[len(g.tabbed)], a.tap))
+lua.execute("CharacterFrame.shown = false UIPanelWindows = nil")
+tick()
+
+# The newer kind of tabs, along the edge of the spellbook and talents.
+lua.execute("""
+PlayerSpellsFrame = window("PlayerSpellsFrame") PlayerSpellsFrame.shown = true
+panels.center = PlayerSpellsFrame
+spell = button(PlayerSpellsFrame, "Spell", 100, 300)
+local system = CreateFrame("Frame")
+system.parent = PlayerSpellsFrame
+PlayerSpellsFrame.children[#PlayerSpellsFrame.children + 1] = system
+system.SetTabSelectedCallback = function() end
+system.tabs = { button(system, "Talents", 100, 20), button(system, "Spellbook", 200, 20) }
+system.tabs[1].tabID, system.tabs[2].tabID, system.selectedTabID = 1, 2, 1
+""")
+tick()
+check("the newer tabs are turned too",
+      g.named["StandardTabNext"].attributes.clickbutton.name == "Spellbook" and name() == "Spell")
+lua.execute("PlayerSpellsFrame.shown = false panels.center = nil")
+tick()
+
+# A long list, scrolled by the D-pad at its edge.
+lua.execute("""
+QuestFrame = window("QuestFrame") QuestFrame.shown = true panels.left = QuestFrame
+list = CreateFrame("Frame") list.parent = QuestFrame
+QuestFrame.children[#QuestFrame.children + 1] = list
+list.at, wheeled = 0, {}
+list.GetScrollPercentage = function() return list.at end
+list.scripts.OnMouseWheel = function(_, delta) wheeled[#wheeled + 1] = delta list.at = list.at - delta end
+row1 = button(list, "Row1", 100, 300)
+row2 = button(list, "Row2", 100, 280)
+accept = button(QuestFrame, "Below", 100, 100)
+""")
+tick()
+press("PADDDOWN")
+check("within a list the glow just moves", name() == "Row2" and len(g.wheeled) == 0)
+press("PADDDOWN")
+check("at its edge the list scrolls", list(g.wheeled.values()) == [-1] and name() == "Row2")
+press("PADDDOWN")
+check("and at its end the glow leaves it", name() == "Below")
+lua.execute("QuestFrame.shown = false panels.left = nil")
+tick()
+
+# A drop-down list comes before the window it dropped from.
+lua.execute("""
+panels.left = GossipFrame GossipFrame.shown = true
+openMenu = CreateFrame("Frame")
+choice = button(openMenu, "Choice", 10, 10)
+""")
+tick()
+check("a drop-down list is used first", name() == "Choice")
+lua.execute("openMenu = nil")
+tick()
+check("then the window again", name() == "Option1")
+lua.execute("GossipFrame.shown = false panels.left = nil")
+tick()
+check("nothing went wrong while looking at windows", g.StandardDB.windows.problem is None)
 
 for opened, closed in (("SomeWindow = window() SomeWindow.shown = true", "SomeWindow = nil"),
                        ("bagsOpen = true", "bagsOpen = false"),

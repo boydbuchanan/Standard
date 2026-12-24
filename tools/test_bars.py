@@ -301,7 +301,7 @@ local function layout(name, kind)
     return { layoutName = name, layoutType = kind, systems = {
         actionBar(1, { { setting = 3, value = 7 } }), actionBar(2), actionBar(11), actionBar(12),
         other(15, 1), other(29, 1), other(29, 2), other(29, 3), other(1), other(25),
-        other(26, 1), other(26, 2), other(3, 1), other(3, 2), other(3, 8),
+        other(26, 1), other(26, 2), other(3, 1), other(3, 2), other(3, 3), other(3, 8), other(6, 1),
         actionBar(3, { { setting = 3, value = 7 } }),
         actionBar(4, { { setting = 0, value = 1 }, { setting = 3, value = 5 } }),
     } }
@@ -780,7 +780,13 @@ check("the four bars are where the clusters go: two at the sides, one over the o
       [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 223), (-300, 104), (300, 104), (0, 104)])
 check("player and target are level", at[(3, 1)][4] == at[(3, 2)][4] == -174
       and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOPRIGHT"))
-check("the pet frame and cast bar are where each layout has them", at[(3, 8)][:3] == ("TOPLEFT", "UIParent", "TOPLEFT") and at[(1, None)][1] == "PetFrame")
+def on_you(at, made):
+    """The pet beside its bar, the cast bar under you, your buffs standing on your frame."""
+    return (at[(3, 8)][1] == "PetActionBar" and at[(1, None)][1] == "PlayerFrame" and at[(6, 1)][:3]
+            == ("BOTTOMLEFT", "PlayerFrame", "TOPLEFT") and settings_of(made, 6, 1)[1] == 1)
+
+
+check("the pet frame, cast bar and buffs are where they were put", on_you(at, made))
 check("stance, pet and totem bars share one spot", at[(0, 11)] == at[(0, 12)] == at[(25, None)])
 check("the gryphons are in the bottom corners",
       (at[(26, 1)][0], at[(26, 2)][0]) == ("BOTTOMLEFT", "BOTTOMRIGHT") and at[(26, 1)][3:] == (0, 0))
@@ -817,7 +823,8 @@ check("Action Bars goes back to Standard, written as the rows were arranged",
       g.wrote.activeLayout == 3 and g.activated == 3 and len(g.wrote.layouts) == 4
       and rows[(0, 1)][:3] == ("TOPLEFT", "MainStatusTrackingBarContainer", "BOTTOMLEFT")
       and settings_of(g.wrote.layouts[3], 0, 1)[1] == 1)
-check("with everything else the same in both", rows[(3, 1)] == at[(3, 1)] and rows[(26, 1)] == at[(26, 1)])
+check("with the same things around you, and the target level with you",
+      on_you(rows, g.wrote.layouts[3]) and rows[(3, 1)][4] == rows[(3, 2)][4] == -168 and rows[(26, 1)] == at[(26, 1)])
 lua.execute("stored[1].systems[1].anchorInfo.offsetX = 33")  # moved by hand in Edit Mode
 g.wrote, g.activated = None, None
 slash("pads")

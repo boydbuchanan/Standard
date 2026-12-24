@@ -1,6 +1,9 @@
--- Standard: while a window of the game's is open, the window has the controller.
+-- Standard: while a window of the game's is open, the window has the controller. That is any window,
+-- popup or drop-down list.
 --   * The D-pad (or the arrows, or 1-4) moves a glow over its buttons, and A (or 8) presses the lit one.
---   * The shoulders (or 9 and 0) turn the window's tabs, if it has any.
+--     Past the end of a long list it scrolls.
+--   * The shoulders (or 9 and 0) turn the window's tabs, if it has any: along the bottom, down the
+--     side or along the top.
 --   * B (or 7) is Escape and closes it. Clicking the Cancel icon closes it too.
 --   * Our own window is one of them. Pick something up in it and the glow can reach the action bars:
 --     A puts it on the lit slot.
@@ -8,7 +11,8 @@
 -- None of this happens in a fight: the game lets no key change then.
 --
 -- A press goes through a secure button of ours that clicks the game's own, so buying, selling,
--- accepting and logging out run as they do from a mouse.
+-- accepting and logging out run as they do from a mouse. Side tabs are not buttons, so those alone are
+-- pressed by running what the mouse would.
 
 local Standard = _G.Standard
 
@@ -29,7 +33,19 @@ local TURNS = { -- the same keys that turn the pages of a grid menu
 local SELECT_KEYS = { "PAD1", "8" }
 local CANCEL_KEYS = { "PAD2", "7" }
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
-local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$" }
+local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$",
+    "^CharacterHeadSlot$" }
+-- Answered before anything behind them. An open drop-down list comes before these.
+local POPUPS = { "StackSplitFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
+    "DropDownList1", "DropDownList2" }
+-- Other addons' nudges that come up by themselves. Taking the D-pad for them would take it mid-stride;
+-- B still closes them.
+local NUDGES = { ForeverQuestPinsBreadcrumb = true, ForeverDungeonJournalRPGDone = true }
+-- Tabs that are neither numbered nor down the side, by the window's name.
+local NAMED_TABS = {
+    SettingsPanel = { "GameTab", "AddOnsTab" },
+    CommunitiesFrame = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab" },
+}
 
 local focusKeys = CreateFrame("Frame")  -- owns the D-pad and A while a window has them
 local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape
@@ -48,17 +64,25 @@ local function up(frame)
     return frame ~= nil and frame:IsShown()
 end
 
--- The game's windows that are up. A popup is answered first, so it is then the only one.
+local function usable(frame)
+    return type(frame) == "table" and frame.IsShown ~= nil
+        and not (frame.IsForbidden and frame:IsForbidden()) and frame:IsShown()
+end
+
+-- The windows that are up. A list or a popup is answered first, so it is then the only one.
 local function openWindows()
     local list, seen = {}, {}
     local function add(frame)
-        if up(frame) and not seen[frame] then
+        if usable(frame) and not seen[frame] then
             seen[frame] = true
             list[#list + 1] = frame
         end
     end
-    for i = 1, 4 do
-        add(_G["StaticPopup" .. i])
+    add(_G.Menu.GetManager():GetOpenMenu()) -- a drop-down or right-click list
+    if not list[1] then
+        for _, name in ipairs(POPUPS) do
+            add(_G[name])
+        end
     end
     if list[1] then
         return list
@@ -73,6 +97,16 @@ local function openWindows()
     add(ContainerFrameCombinedBags)
     for i = 1, BAGS do
         add(_G["ContainerFrame" .. i])
+    end
+    add(_G.WorldMapFrame)
+    -- Every other window the game knows of, however it was opened.
+    for name in pairs(_G.UIPanelWindows or {}) do
+        add(_G[name])
+    end
+    for _, name in ipairs(UISpecialFrames) do
+        if not NUDGES[name] then
+            add(_G[name])
+        end
     end
     return list
 end
@@ -146,17 +180,72 @@ local function spot(button)
     return x * scale, y * scale
 end
 
-local function collect(frame, found, close)
+-- A side tab (down the edge of the character window and others) is not a button: the game acts as the
+-- mouse comes up on it.
+local function sideTab(frame)
+    return frame.GetFinalIconAnchorOffsets ~= nil and frame:GetScript("OnMouseUp") ~= nil
+end
+
+local function clickable(frame)
+    return frame:IsObjectType("Button") and frame:GetScript("OnClick") ~= nil
+end
+
+local function pressable(frame)
+    if clickable(frame) then
+        return frame:IsEnabled() or frame.standardChoice -- ours: greyed there says "chosen", not "no"
+    end
+    return sideTab(frame)
+end
+
+-- The part of the screen a list shows, inside what its own parent shows.
+local function narrow(clip, frame)
+    local left, bottom, width, height = nil, nil, nil, nil
+    if frame.GetRect then
+        left, bottom, width, height = frame:GetRect()
+    end
+    if not left then
+        return clip
+    end
+    local scale = frame:GetEffectiveScale()
+    local box = { left * scale, bottom * scale, (left + width) * scale, (bottom + height) * scale }
+    if clip then
+        box = { math.max(box[1], clip[1]), math.max(box[2], clip[2]),
+            math.min(box[3], clip[3]), math.min(box[4], clip[4]) }
+    end
+    return box
+end
+
+local function inside(button, clip)
+    if not clip then
+        return true
+    end
+    local x, y = spot(button)
+    return x >= clip[1] and y >= clip[2] and x <= clip[3] and y <= clip[4]
+end
+
+-- Everything in a window that can be pressed, and what tabs it has. What has scrolled out of a list,
+-- or cannot be seen, is left out.
+local function collect(frame, found, tabs, close, clip, depth)
     if frame:IsForbidden() or not frame:IsShown() then
         return
     end
-    if frame ~= close and frame:IsObjectType("Button") and frame:IsVisible()
-        and (frame:IsEnabled() or frame.standardChoice) -- ours: greyed there says "chosen", not "no"
-        and frame:IsMouseEnabled() and frame:GetScript("OnClick") and frame:GetCenter() then
+    if frame ~= close and pressable(frame) and frame:IsVisible() and frame:IsMouseEnabled() and frame:GetCenter()
+        and not (frame.GetEffectiveAlpha and frame:GetEffectiveAlpha() < 0.05) and inside(frame, clip) then
         found[#found + 1] = frame
+        if sideTab(frame) then
+            tabs.side[#tabs.side + 1] = frame
+        end
     end
+    -- Tabs of the newer kind; the outermost of them are the window's own.
+    if frame.SetTabSelectedCallback and frame.tabs and (not tabs.depth or depth < tabs.depth) then
+        tabs.system, tabs.depth = frame, depth
+    end
+    if frame.DoesClipChildren and frame:DoesClipChildren() then
+        clip = narrow(clip, frame)
+    end
+    local scrolled = frame:IsObjectType("ScrollFrame") and frame:GetScrollChild()
     for _, child in ipairs({ frame:GetChildren() }) do
-        collect(child, found, close)
+        collect(child, found, tabs, close, child == scrolled and narrow(clip, frame) or clip, depth + 1)
     end
 end
 
@@ -182,6 +271,18 @@ local function startingAt(list)
         end
     end
     return topmost(list)
+end
+
+local function closestTo(list, fromX, fromY)
+    local best, score
+    for _, button in ipairs(list) do
+        local x, y = spot(button)
+        local away = (x - fromX) ^ 2 + (y - fromY) ^ 2
+        if not score or away < score then
+            best, score = button, away
+        end
+    end
+    return best
 end
 
 -- The nearest button that way, favouring the ones straight ahead.
@@ -255,6 +356,25 @@ local function unhover(button)
     GameTooltip:Hide()
 end
 
+-- As a mouse coming down and up on it.
+local function tap(frame)
+    if frame and frame:IsVisible() then
+        for _, event in ipairs({ "OnMouseDown", "OnMouseUp" }) do
+            local script = frame:GetScript(event)
+            if script then
+                script(frame, "LeftButton", true)
+            end
+        end
+    end
+end
+
+-- Points one of our secure buttons at what it presses. A side tab cannot be clicked, only tapped.
+local function aim(ours, target)
+    local click = target and clickable(target)
+    ours.tap = not click and target or nil
+    ours:SetAttribute("clickbutton", click and target or nil)
+end
+
 local function focus(button)
     local slot = slots[button]
     local target = slot and "StandardPlaceButton" or "StandardSelectButton"
@@ -270,7 +390,7 @@ local function focus(button)
         current = button
         if not slot then
             home = button
-            press:SetAttribute("clickbutton", button)
+            aim(press, button)
             hover(button)
         end
     end
@@ -296,27 +416,72 @@ local function setPlacing(on)
     end
 end
 
--- The tab that many along from the one showing, in the first window that has tabs.
-local function tabAlong(windows, step)
-    for _, window in ipairs(windows) do
-        local count, name, at = window.numTabs, window:GetName(), window.selectedTab
-        if count and count > 1 and type(at) == "number" then
-            for i = 1, count - 1 do
-                local index = (at - 1 + step * i) % count + 1
-                local tab = window.Tabs and window.Tabs[index] or name and _G[name .. "Tab" .. index]
-                if tab and tab:IsVisible() and tab:IsEnabled() then
-                    return tab
-                end
-            end
+local function showing(tab)
+    if tab.IsSelected then
+        return tab:IsSelected()
+    end
+    if tab.GetChecked then
+        return tab:GetChecked()
+    end
+    return tab.SelectedTexture ~= nil and tab.SelectedTexture:IsShown()
+end
+
+-- A window's tabs in order, and which one is showing.
+local function tabsOf(window, seen)
+    local list, at = {}, nil
+    local count, name = window.numTabs, window:GetName()
+    if count and count > 1 and type(window.selectedTab) == "number" then
+        for i = 1, count do
+            list[i] = window.Tabs and window.Tabs[i] or name and _G[name .. "Tab" .. i] or false
+        end
+        return list, window.selectedTab
+    end
+    for _, key in ipairs(NAMED_TABS[name or ""] or {}) do
+        local tab = window[key]
+        if tab then
+            list[#list + 1] = tab
+            at = showing(tab) and #list or at
+        end
+    end
+    if at then
+        return list, at
+    end
+    if #seen.side > 1 then
+        table.sort(seen.side, function(a, b) -- from the top down
+            return select(2, spot(a)) > select(2, spot(b))
+        end)
+        for i, tab in ipairs(seen.side) do
+            at = showing(tab) and i or at
+        end
+        return seen.side, at or 1
+    end
+    if seen.system then
+        for i, tab in ipairs(seen.system.tabs) do
+            list[i] = tab
+            at = tab.tabID == seen.system.selectedTabID and i or at
+        end
+        if at then
+            return list, at
         end
     end
 end
 
-local function setTurns(windows)
+-- The tab that many along from the one showing.
+local function tabAlong(list, at, step)
+    for i = 1, #list - 1 do
+        local tab = list[(at - 1 + step * i) % #list + 1]
+        if tab and tab:IsVisible() and (not tab.IsEnabled or tab:IsEnabled()) then
+            return tab
+        end
+    end
+end
+
+-- The shoulders turn the tabs of the first window that has any.
+local function setTurns(list, at)
     local any = false
     for i, way in ipairs(TURNS) do
-        local tab = tabAlong(windows, way.step)
-        turners[i]:SetAttribute("clickbutton", tab)
+        local tab = list and tabAlong(list, at, way.step)
+        aim(turners[i], tab)
         any = any or tab ~= nil
     end
     if any == turning then
@@ -348,15 +513,6 @@ local function release()
     turning = false
 end
 
-local function move(dx, dy)
-    if current and not InCombatLockdown() then
-        local button = nearest(dx, dy)
-        if button then
-            focus(button)
-        end
-    end
-end
-
 local function build()
     if cursor then
         return
@@ -369,11 +525,18 @@ local function build()
     press:SetAttribute("type", "click")
     press:SetAttribute("useOnKeyDown", false)
     press:RegisterForClicks("AnyUp")
+    local function tapped(self)
+        if self.tap then
+            tap(self.tap)
+        end
+    end
+    press:SetScript("PostClick", tapped)
     for i, way in ipairs(TURNS) do
         local turner = CreateFrame("Button", "StandardTab" .. way.name, UIParent, "SecureActionButtonTemplate")
         turner:SetAttribute("type", "click")
         turner:SetAttribute("useOnKeyDown", false)
         turner:RegisterForClicks("AnyUp")
+        turner:SetScript("PostClick", tapped)
         turners[i] = turner
     end
     local place = CreateFrame("Button", "StandardPlaceButton", UIParent)
@@ -386,7 +549,7 @@ local function build()
     for _, way in ipairs(MOVES) do
         local button = CreateFrame("Button", "StandardFocus" .. way.name, UIParent)
         button:RegisterForClicks("AnyDown")
-        button:SetScript("OnClick", function() move(way.x, way.y) end)
+        button:SetScript("OnClick", function() Standard.MoveFocus(way.x, way.y) end)
     end
 end
 
@@ -399,26 +562,24 @@ local function isIn(list, button)
     return false
 end
 
-local function closestTo(list, from)
-    local fromX, fromY = spot(from)
-    local best, score
-    for _, button in ipairs(list) do
-        local x, y = spot(button)
-        local away = (x - fromX) ^ 2 + (y - fromY) ^ 2
-        if not score or away < score then
-            best, score = button, away
-        end
-    end
-    return best
-end
-
 -- Looks at what the open windows hold now. The lit button stays lit while it is there.
 local function scan(windows)
-    local found, tabs = {}, {}
+    local found, isTab = {}, {}
+    local turns, at
     for _, window in ipairs(windows) do
-        collect(window, found, closeButtonOf(window))
+        local seen = { side = {} }
+        collect(window, found, seen, closeButtonOf(window), nil, 0)
+        local list, shown = tabsOf(window, seen)
+        for _, tab in pairs(list or {}) do
+            if tab then
+                isTab[tab] = true
+            end
+        end
         for _, tab in pairs(window.Tabs or {}) do
-            tabs[tab] = true
+            isTab[tab] = true
+        end
+        if list and not turns then
+            turns, at = list, shown
         end
     end
     if not found[1] then
@@ -428,7 +589,7 @@ local function scan(windows)
     build()
     local content = {} -- where the glow may start: not on a tab
     for _, button in ipairs(found) do
-        if not tabs[button] then
+        if not isTab[button] then
             content[#content + 1] = button
         end
     end
@@ -442,12 +603,12 @@ local function scan(windows)
         end
     end
     buttons = found
-    setTurns(windows)
+    setTurns(turns, at)
     local lit = current and isIn(found, current) and current
     if not lit and wasSlot then
         lit = home and isIn(found, home) and home -- put down: back to where it was picked up
-    elseif not lit and current and current:IsVisible() and not current:IsEnabled() then
-        lit = closestTo(content, current) -- greyed out by being pressed: stay where it was
+    elseif not lit and current and current:IsVisible() and current.IsEnabled and not current:IsEnabled() then
+        lit = closestTo(content, spot(current)) -- greyed out by being pressed: stay where it was
     end
     if not current then
         for _, way in ipairs(MOVES) do
@@ -458,6 +619,94 @@ local function scan(windows)
     end
     Standard.focused = true
     focus(lit or startingAt(content) or found[1])
+end
+
+-- Scrolling ----------------------------------------------------------------
+
+local function isWithin(frame, list)
+    while frame do
+        if frame == list then
+            return true
+        end
+        frame = frame:GetParent()
+    end
+    return false
+end
+
+-- The list a button is in, if the mouse wheel scrolls it.
+local function listOf(button)
+    local frame = button:GetParent()
+    while frame do
+        if frame:GetScript("OnMouseWheel") and (frame.GetScrollPercentage or frame:IsObjectType("ScrollFrame")) then
+            return frame
+        end
+        frame = frame:GetParent()
+    end
+end
+
+local function canScroll(list, upwards)
+    if list.GetScrollPercentage then
+        if list.HasScrollableExtent and not list:HasScrollableExtent() then
+            return false
+        end
+        local at = list:GetScrollPercentage()
+        if upwards then
+            return at > 0.001
+        end
+        return at < 0.999
+    end
+    local at = list:GetVerticalScroll()
+    if upwards then
+        return at > 0.5
+    end
+    return at < list:GetVerticalScrollRange() - 0.5
+end
+
+-- One press of the D-pad. At the edge of a list that has more, the list moves instead of the glow
+-- leaving it.
+function Standard.MoveFocus(dx, dy)
+    if not current or InCombatLockdown() then
+        return
+    end
+    local button = nearest(dx, dy)
+    local list = dy ~= 0 and listOf(current)
+    if list and not (button and isWithin(button, list)) and canScroll(list, dy > 0) then
+        local x, y = spot(current)
+        list:GetScript("OnMouseWheel")(list, dy)
+        scan(openWindows()) -- what has come into view
+        local there = {}
+        for _, other in ipairs(buttons) do
+            if isWithin(other, list) then
+                there[#there + 1] = other
+            end
+        end
+        button = closestTo(there, x, y)
+    end
+    if button then
+        focus(button)
+    end
+end
+
+-- What a window offered, kept with the saved settings, so that one that misbehaves can be looked into.
+local told = false
+local function look(windows)
+    local ok, problem = pcall(scan, windows)
+    local db = _G.StandardDB
+    if not db then
+        return
+    end
+    db.windows = db.windows or {}
+    local first = windows[1]
+    local name = first and first.GetName and first:GetName()
+    if not ok then
+        db.windows.problem = (name or "?") .. ": " .. tostring(problem)
+        if not told then
+            told = true
+            print("|cff33ccffStandard|r could not read a window: " .. tostring(problem))
+        end
+    elseif name then
+        db.windows[name] = #buttons .. " buttons, tabs " .. (turning and "yes" or "no")
+    end
 end
 
 local function letGo()
@@ -487,6 +736,6 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     elapsedSince = elapsedSince + elapsed
     if #windows ~= windowCount or elapsedSince >= RESCAN then
         windowCount, elapsedSince = #windows, 0
-        scan(windows)
+        look(windows)
     end
 end)
