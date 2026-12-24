@@ -582,14 +582,16 @@ local function buildWindow()
     close:SetScript("OnClick", function() window:Hide() end)
 
     local sheets, sizes, showing = {}, {}, 1
+    window.Tabs = {} -- with numTabs and selectedTab, as the game's windows have: the shoulders turn them
     local function turn(n)
-        showing = n
+        showing, window.selectedTab = n, n
         for i, sheet in ipairs(sheets) do
             sheet:SetShown(i == n)
         end
         window:SetSize(unpack(sizes[n]))
     end
     local count = Standard.ClassRows()[1] and #TABS or #TABS - 1
+    window.numTabs = count
     for t = 1, count do
         local about = TABS[t]
         local sheet = CreateFrame("Frame", nil, window)
@@ -606,6 +608,7 @@ local function buildWindow()
         tab:SetFrameLevel(window:GetFrameLevel() + 3)
         Standard.SideTab(tab, window, t, about.icon, about.title)
         tab:SetScript("OnClick", function() turn(t) end)
+        window.Tabs[t] = tab
         Standard.TabSelected(sheet, tab)
     end
 
@@ -657,8 +660,9 @@ function Standard.OpenSettings()
     end
 end
 
--- A button of our own at the foot of the Game Menu. It is not one of the menu's: adding to those from
+-- A button of our own at the top of the Game Menu. It is not one of the menu's: adding to those from
 -- an addon can get its other buttons, Logout among them, blocked.
+local MENU_ROOM = 46 -- the button and the gap under it
 local function gameMenuButton()
     if not (GameMenuFrame and GameMenuFrame.Layout) then
         return
@@ -666,7 +670,7 @@ local function gameMenuButton()
     local button = CreateFrame("Button", "StandardGameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
     button.ignoreInLayout = true
     button:SetText("Standard")
-    button:SetPoint("BOTTOM", GameMenuFrame, "BOTTOM", 0, 30)
+    button:SetPoint("TOP", GameMenuFrame, "TOP", 0, -(GameMenuFrame.topPadding or 48))
     button:SetScript("OnClick", function()
         if InCombatLockdown() then
             say("Leave combat first.")
@@ -675,9 +679,16 @@ local function gameMenuButton()
         HideUIPanel(GameMenuFrame)
         Standard.OpenSettings()
     end)
-    -- The menu sizes itself to its own buttons each time: then make room for one more.
+    -- The menu lays its own buttons out each time: then they move down to make room above them.
     hooksecurefunc(GameMenuFrame, "Layout", function(self)
-        self:SetHeight(self:GetHeight() + 44)
+        for _, other in ipairs(self.buttons or {}) do
+            local point, to, relative, x, y = other:GetPoint(1)
+            if point then
+                other:ClearAllPoints()
+                other:SetPoint(point, to or self, relative, x, y - MENU_ROOM)
+            end
+        end
+        self:SetHeight(self:GetHeight() + MENU_ROOM)
     end)
 end
 gameMenuButton()

@@ -29,6 +29,7 @@ local function widget()
     local w = { shown = true }
     w.SetDesaturated = nothing
     w.SetPoint, w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing, nothing
+    w.alpha = 1
     w.SetColorTexture, w.ClearAllPoints, w.SetSwipeTexture = nothing, nothing, nothing
     w.masks = {}
     function w:AddMaskTexture(m) self.masks[m] = true end
@@ -965,6 +966,39 @@ check("a trigger swaps which row is seen",
       and glows() == bar("MultiBarBottomLeftButton"))
 hold(1)
 slash("all")
+fire("MODIFIER_STATE_CHANGED")
+
+
+def numbered():
+    """The buttons whose key number and mouse picture can be seen."""
+    return sorted(n for n, f in labels(g).items() if f.shown and f.text.alpha == 1 and f.mouse.alpha == 1)
+
+
+check("key numbers and mouse pictures only on the bar in use", numbered() == bar("ActionButton"))
+hold(2, shift=True)
+check("following the trigger", numbered() == bar("MultiBarBottomLeftButton"))
+hold(1)
+
+
+def slot_names():
+    return sorted(button_of(g, b) for b in g.Standard.SlotButtons().values())
+
+
+g.ActionButton1.GetAlpha = lua.eval("function(self) return self.alpha end")
+for p in PREFIXES:
+    for n in range(1, 13):
+        g[p + str(n)].GetAlpha = g.ActionButton1.GetAlpha
+        g[p + str(n)].IsVisible = lua.eval("function() return true end")
+free = sorted(n for p in PREFIXES for n in (p + str(i) for i in range(1, 13)) if n not in COVERS)
+check("what can be put on a slot can go on any without a fixed action", slot_names() == free)
+slash("active")
+check("in Active only the bar in use", slot_names() == sorted(n for n in free if n.startswith("ActionButton")))
+g.Standard.SetPlacing(True)
+check("until something is picked up: then every bar is there", slot_names() == free)
+g.Standard.SetPlacing(False)
+check("and hidden again after", slot_names() == sorted(n for n in free if n.startswith("ActionButton")))
+slash("all")
+
 slash("pads")
 ticker.scripts.OnUpdate(ticker, 0.25)
 check("and back to Pads", wears_art("ActionButton5") and is_on("ActionButton1", "MainActionBar", -131, 0)

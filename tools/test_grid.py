@@ -95,7 +95,19 @@ function CreateFrame(kind, name, parent, template)
 end
 UIParent = CreateFrame("Frame", "UIParent")
 GameMenuFrame = CreateFrame("Frame", "GameMenuFrame")
-function GameMenuFrame:Layout() self.height = 400 end
+local function menuButton(y)
+    local b = { points = { "TOPLEFT", GameMenuFrame, "TOPLEFT", 28, y } }
+    function b:GetPoint() return unpack(self.points) end
+    function b:ClearAllPoints() self.points = {} end
+    function b:SetPoint(...) self.points = { ... } end
+    return b
+end
+GameMenuFrame.buttons = { menuButton(-48), menuButton(-84) }
+-- As the game's does: every button is put back in its place, each time.
+function GameMenuFrame:Layout()
+    self.height = 400
+    for i, b in ipairs(self.buttons) do b:SetPoint("TOPLEFT", self, "TOPLEFT", 28, -48 - (i - 1) * 36) end
+end
 function HideUIPanel(frame) frame.shown = false end
 Minimap = CreateFrame("Frame", "Minimap")
 ContainerFrameCombinedBags = CreateFrame("Frame", "ContainerFrameCombinedBags")
@@ -1154,6 +1166,9 @@ check("a deleted macro is made again", g.macros[g.cursor[2]].body == "/click Sta
 sheets = [f for f in g.frames.values()
           if f.parent and g.rawequal(f.parent, window) and f.template is None and not f.scripts["OnClick"]]
 check("four tabs, settings showing first", [sheet.shown for sheet in sheets] == [True, False, False, False])
+check("the window says which tab is showing, so the shoulders can turn them",
+      (window.numTabs, window.selectedTab, len(window.Tabs)) == (4, 1, 4)
+      and g.rawequal(window.Tabs[3], g.named["StandardActionsTab3"]))
 g.named["StandardActionsTab2"].scripts.OnClick(g.named["StandardActionsTab2"])
 check("then our own buttons", [sheet.shown for sheet in sheets] == [False, True, False, False])
 g.named["StandardActionsTab3"].scripts.OnClick(g.named["StandardActionsTab3"])
@@ -1260,8 +1275,12 @@ check("the command closes it too", window.shown is False)
 # The way in from the Game Menu.
 menu_button = g.named["StandardGameMenuButton"]
 g.GameMenuFrame.Layout(g.GameMenuFrame)
+g.GameMenuFrame.Layout(g.GameMenuFrame)
 check("the Game Menu makes room for our button, however often it lays itself out",
-      g.GameMenuFrame.height == 444 and menu_button.label == "Standard" and menu_button.ignoreInLayout is True)
+      g.GameMenuFrame.height == 446 and menu_button.label == "Standard" and menu_button.ignoreInLayout is True)
+check("at the top, with the game's buttons moved down",
+      (menu_button.point[1], menu_button.point[5]) == ("TOP", -48)
+      and [b.points[5] for b in g.GameMenuFrame.buttons.values()] == [-94, -130])
 g.GameMenuFrame.shown = True
 g.named["StandardActionsTab3"].scripts.OnClick(g.named["StandardActionsTab3"])
 menu_button.scripts.OnClick(menu_button)

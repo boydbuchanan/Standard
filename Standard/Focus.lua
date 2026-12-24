@@ -1,6 +1,9 @@
 -- Standard: while a window of the game's is open, the window has the controller.
 --   * The D-pad (or the arrows, or 1-4) moves a glow over its buttons, and A (or 8) presses the lit one.
+--   * The shoulders (or 9 and 0) turn the window's tabs, if it has any.
 --   * B (or 7) is Escape and closes it. Clicking the Cancel icon closes it too.
+--   * Our own window is one of them. Pick something up in it and the glow can reach the action bars:
+--     A puts it on the lit slot.
 --   * With nothing open, the keys are the action bar's again.
 -- None of this happens in a fight: the game lets no key change then.
 --
@@ -19,6 +22,10 @@ local MOVES = {
     { name = "Left", keys = { "PADDLEFT", "LEFT", "1" }, x = -1, y = 0 },
     { name = "Right", keys = { "PADDRIGHT", "RIGHT", "3" }, x = 1, y = 0 },
 }
+local TURNS = { -- the same keys that turn the pages of a grid menu
+    { name = "Previous", keys = { "PADLSHOULDER", "9", "BUTTON4" }, step = -1 },
+    { name = "Next", keys = { "PADRSHOULDER", "0", "BUTTON5" }, step = 1 },
+}
 local SELECT_KEYS = { "PAD1", "8" }
 local CANCEL_KEYS = { "PAD2", "7" }
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
@@ -26,6 +33,10 @@ local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton
 
 local focusKeys = CreateFrame("Frame")  -- owns the D-pad and A while a window has them
 local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape
+local tabKeys = CreateFrame("Frame")    -- owns the shoulders while there are tabs to turn
+local turners, turning = {}, false      -- the secure buttons the shoulders click
+local placing = false                   -- something is picked up, to go on an action bar
+local slots, home = {}, nil             -- the bar buttons the glow can reach, and where it came from
 local cursor, press                     -- the glow, and the secure button A clicks
 local current, buttons = nil, {}        -- the lit button, and all the window's
 local pressing                          -- the mouse button A is bound to press with
@@ -57,6 +68,7 @@ local function openWindows()
     end
     add(GameMenuFrame)
     add(SettingsPanel)
+    add(_G.StandardActionsWindow)
     add(LootFrame)
     add(ContainerFrameCombinedBags)
     for i = 1, BAGS do
@@ -79,11 +91,6 @@ local function closeTarget(windows)
                 return button
             end
         end
-    end
-    -- Our own window, which has the X but not the D-pad: it is for dragging with the mouse.
-    local ours = _G.StandardActionsWindow
-    if up(ours) then
-        return ours.CloseButton
     end
 end
 
@@ -248,7 +255,9 @@ local function unhover(button)
 end
 
 local function focus(button)
-    local mouse = mouseFor(button)
+    local slot = slots[button]
+    local target = slot and "StandardPlaceButton" or "StandardSelectButton"
+    local mouse = slot and "LeftButton" or mouseFor(button)
     cursor:ClearAllPoints()
     cursor:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
     cursor:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
@@ -258,27 +267,84 @@ local function focus(button)
             unhover(current)
         end
         current = button
-        press:SetAttribute("clickbutton", button)
-        hover(button)
+        if not slot then
+            home = button
+            press:SetAttribute("clickbutton", button)
+            hover(button)
+        end
     end
     -- Only on a change: every new binding makes the game redraw its action bars.
-    if mouse ~= pressing then
-        pressing = mouse
+    if target .. mouse ~= pressing then
+        pressing = target .. mouse
         for _, key in ipairs(SELECT_KEYS) do
-            SetOverrideBindingClick(focusKeys, false, key, "StandardSelectButton", mouse)
+            SetOverrideBindingClick(focusKeys, false, key, target, mouse)
+        end
+    end
+end
+
+-- While something is picked up every bar has to be there, in All or Active. If our window goes while
+-- it is, it is put down, so nothing is left on a cursor the controller cannot see.
+local function setPlacing(on)
+    if on == placing then
+        return
+    end
+    placing = on
+    Standard.SetPlacing(on) -- Bars.lua
+    if not on and not up(_G.StandardActionsWindow) then
+        ClearCursor()
+    end
+end
+
+-- The tab that many along from the one showing, in the first window that has tabs.
+local function tabAlong(windows, step)
+    for _, window in ipairs(windows) do
+        local count, name, at = window.numTabs, window:GetName(), window.selectedTab
+        if count and count > 1 and type(at) == "number" then
+            for i = 1, count - 1 do
+                local index = (at - 1 + step * i) % count + 1
+                local tab = window.Tabs and window.Tabs[index] or name and _G[name .. "Tab" .. index]
+                if tab and tab:IsVisible() and tab:IsEnabled() then
+                    return tab
+                end
+            end
+        end
+    end
+end
+
+local function setTurns(windows)
+    local any = false
+    for i, way in ipairs(TURNS) do
+        local tab = tabAlong(windows, way.step)
+        turners[i]:SetAttribute("clickbutton", tab)
+        any = any or tab ~= nil
+    end
+    if any == turning then
+        return
+    end
+    turning = any
+    if not any then
+        ClearOverrideBindings(tabKeys)
+        return
+    end
+    for _, way in ipairs(TURNS) do
+        for _, key in ipairs(way.keys) do
+            SetOverrideBindingClick(tabKeys, false, key, "StandardTab" .. way.name)
         end
     end
 end
 
 local function release()
+    setPlacing(false)
     if not current then
         return
     end
     unhover(current)
-    current, buttons, pressing = nil, {}, nil
+    current, buttons, pressing, home, slots = nil, {}, nil, nil, {}
     Standard.focused = nil
     cursor:Hide()
     ClearOverrideBindings(focusKeys)
+    ClearOverrideBindings(tabKeys)
+    turning = false
 end
 
 local function move(dx, dy)
@@ -302,6 +368,20 @@ local function build()
     press:SetAttribute("type", "click")
     press:SetAttribute("useOnKeyDown", false)
     press:RegisterForClicks("AnyUp")
+    for i, way in ipairs(TURNS) do
+        local turner = CreateFrame("Button", "StandardTab" .. way.name, UIParent, "SecureActionButtonTemplate")
+        turner:SetAttribute("type", "click")
+        turner:SetAttribute("useOnKeyDown", false)
+        turner:RegisterForClicks("AnyUp")
+        turners[i] = turner
+    end
+    local place = CreateFrame("Button", "StandardPlaceButton", UIParent)
+    place:RegisterForClicks("AnyUp")
+    place:SetScript("OnClick", function()
+        if current and slots[current] and not InCombatLockdown() then
+            PlaceAction(current.action) -- what was there, if anything, is now picked up
+        end
+    end)
     for _, way in ipairs(MOVES) do
         local button = CreateFrame("Button", "StandardFocus" .. way.name, UIParent)
         button:RegisterForClicks("AnyDown")
@@ -309,21 +389,64 @@ local function build()
     end
 end
 
+local function isIn(list, button)
+    for _, other in ipairs(list) do
+        if other == button then
+            return true
+        end
+    end
+    return false
+end
+
+local function closestTo(list, from)
+    local fromX, fromY = spot(from)
+    local best, score
+    for _, button in ipairs(list) do
+        local x, y = spot(button)
+        local away = (x - fromX) ^ 2 + (y - fromY) ^ 2
+        if not score or away < score then
+            best, score = button, away
+        end
+    end
+    return best
+end
+
 -- Looks at what the open windows hold now. The lit button stays lit while it is there.
 local function scan(windows)
-    local found = {}
+    local found, tabs = {}, {}
     for _, window in ipairs(windows) do
         collect(window, found, closeButtonOf(window))
+        for _, tab in pairs(window.Tabs or {}) do
+            tabs[tab] = true
+        end
     end
     if not found[1] then
         release()
         return
     end
     build()
-    buttons = found
-    local keep
+    local content = {} -- where the glow may start: not on a tab
     for _, button in ipairs(found) do
-        keep = keep or (button == current and button)
+        if not tabs[button] then
+            content[#content + 1] = button
+        end
+    end
+    setPlacing(up(_G.StandardActionsWindow) and GetCursorInfo() ~= nil)
+    local wasSlot = slots[current]
+    slots = {}
+    if placing then
+        for _, button in ipairs(Standard.SlotButtons()) do
+            slots[button] = true
+            found[#found + 1] = button
+        end
+    end
+    buttons = found
+    setTurns(windows)
+    local lit = current and isIn(found, current) and current
+    if not lit and wasSlot then
+        lit = home and isIn(found, home) and home -- put down: back to where it was picked up
+    elseif not lit and current and current:IsVisible() and not current:IsEnabled() then
+        lit = closestTo(content, current) -- greyed out by being pressed: stay where it was
     end
     if not current then
         for _, way in ipairs(MOVES) do
@@ -333,7 +456,7 @@ local function scan(windows)
         end
     end
     Standard.focused = true
-    focus(keep or startingAt(found))
+    focus(lit or startingAt(content) or found[1])
 end
 
 local function letGo()

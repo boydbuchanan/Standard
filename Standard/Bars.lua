@@ -182,6 +182,7 @@ local backdrops = {}    -- backdrops[layer] = the dark behind that pad while hel
 local mouseWas = {}     -- what the game's frames had before we made them unclickable
 local hidden = {}       -- the game bars we are currently hiding
 local lastController    -- controller mode as of the last apply()
+local placing = false   -- something is being put on a slot with the controller: show every bar
 local gameMenuHome      -- where the game's own Game Menu button was before we moved it
 local gameMenuSlot      -- and where we put it
 local windowCommands    -- the key binding behind each of our menu macros, by its name
@@ -358,12 +359,16 @@ function Standard.PlaceGameMenuButton(slot)
     end
 end
 
+local function viewShown()
+    return placing and "all" or Standard.GetView()
+end
+
 local function updateOverlay()
     if not built then
         return
     end
     local on = barsOn()
-    local held, view, kind = activeLayer(), Standard.GetView(), Standard.GetKind()
+    local held, view, kind = activeLayer(), viewShown(), Standard.GetKind()
     local active = on and held
     if active == 1 and Standard.focused then
         active = nil -- the D-pad is in a window, not on bar 1
@@ -386,6 +391,10 @@ local function updateOverlay()
             if label then
                 label:SetShown(on and visible or false)
                 label:SetScale(scale)
+                -- The key and the mouse picture only on the bar in use. The yellow text stays.
+                local lit = layer == held and 1 or 0
+                label.text:SetAlpha(lit)
+                label.mouse:SetAlpha(lit)
                 if not FIXED[layer][n] then
                     showWindowKey(button, label, on)
                 end
@@ -796,7 +805,7 @@ local function apply()
     setGameBar(BagsBar, not on)
     barArt(not on)
     local kind = Standard.GetKind()
-    Standard.Clusters.Apply(on, Standard.GetView(), kind)
+    Standard.Clusters.Apply(on, viewShown(), kind)
     for layer in ipairs(LAYERS) do
         for n, outline in pairs(outlines[layer]) do
             sizeBadge(outline.icon, n, kind)
@@ -809,6 +818,28 @@ local function apply()
     updateWindowKeys()
     refreshSwitches()
     updateOverlay()
+end
+
+-- For Focus.lua: placing with the controller ---------------------------------
+
+function Standard.SetPlacing(on)
+    placing = on
+    apply()
+end
+
+-- The buttons that take an action: the four bars', less those we have put a fixed action over.
+function Standard.SlotButtons()
+    local list = {}
+    for layer, info in ipairs(LAYERS) do
+        for n = 1, BAR_SIZE do
+            local button = _G[info.button .. n]
+            local cover = covers[layer] and covers[layer][n]
+            if button and button:IsVisible() and button:GetAlpha() > 0 and not (cover and cover:IsShown()) then
+                list[#list + 1] = button
+            end
+        end
+    end
+    return list
 end
 
 -- Key bindings --------------------------------------------------------------

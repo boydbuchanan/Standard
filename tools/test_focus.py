@@ -15,6 +15,13 @@ STUBS = r"""
 inCombat, barsOn = false, true
 function InCombatLockdown() return inCombat end
 Standard = { Glow = function() end, BarsOn = function() return barsOn end }
+asked, barButtons = {}, {}
+function Standard.SetPlacing(on) asked[#asked + 1] = on end
+function Standard.SlotButtons() return barButtons end
+held, put = nil, {} -- what is on the cursor, and where things were put
+function GetCursorInfo() if held then return "macro", held end end
+function ClearCursor() held = nil end
+function PlaceAction(slot) put[#put + 1] = slot held = nil end
 UISpecialFrames, panels, bagsOpen, openMenu = { "SomeWindow" }, {}, false, nil
 function GetUIPanel(area) return panels[area] end
 function IsAnyBagOpen() return bagsOpen end
@@ -67,6 +74,7 @@ local function frame(kind, name)
     function f:SetAttribute(k, v) self.attributes[k] = v end
     function f:RegisterEvent(e) self.events[e] = true end
     function f:RegisterForClicks() end
+    function f:GetAttribute(k) return self.attributes[k] end
     function f:SetFrameStrata() end
     function f:ClearAllPoints() self.points = {} end
     function f:SetPoint(point, to) self.points[point] = to end
@@ -236,14 +244,62 @@ g.barsOn = True
 lua.execute("GossipFrame.shown = false panels.left = nil")
 tick()
 
-lua.execute('StandardActionsWindow = CreateFrame("Frame", "StandardActionsWindow") '
-            'StandardActionsWindow.CloseButton = button(StandardActionsWindow, nil, 1, 1)')
+# Our own window: the D-pad, the shoulders for its tabs, and putting things on the bars.
+lua.execute("""
+StandardActionsWindow = CreateFrame("Frame", "StandardActionsWindow")
+local w = StandardActionsWindow
+w.CloseButton = button(w, nil, 400, 500)
+large = button(w, "Large", 100, 450)
+small = button(w, "Small", 200, 450)
+square = button(w, "Square", 100, 350)
+w.Tabs = { button(w, "Tab1", 450, 480), button(w, "Tab2", 450, 420), button(w, "Tab3", 450, 360) }
+w.numTabs, w.selectedTab = 3, 1
+bars = window() bars.shown = true
+slotOne = button(bars, "Slot1", 100, 50)
+slotOne.action = 61
+barButtons = { slotOne }
+""")
 tick()
-check("the Cancel icon closes our own window, which keeps no D-pad",
-      g.rawequal(g.cancelIcon.attributes.clickbutton, g.StandardActionsWindow.CloseButton)
-      and g.bound("PADDUP") is None)
+check("our window takes the D-pad and B",
+      g.bound("PADDUP") == "StandardFocusUp" and g.bound("PAD2") == "TOGGLEGAMEMENU"
+      and g.rawequal(g.cancelIcon.attributes.clickbutton, g.StandardActionsWindow.CloseButton))
+check("the glow starts on its contents, not on a tab", name() == "Large")
+turner = lambda way: g.named["StandardTab" + way].attributes.clickbutton
+check("the shoulders, and 9 and 0, turn its tabs",
+      [g.bound(k) for k in ("PADLSHOULDER", "9", "PADRSHOULDER", "0")]
+      == ["StandardTabPrevious"] * 2 + ["StandardTabNext"] * 2
+      and turner("Next").name == "Tab2" and turner("Previous").name == "Tab3")
+g.StandardActionsWindow.selectedTab = 2
+tick()
+check("from tab to tab", turner("Next").name == "Tab3" and turner("Previous").name == "Tab1")
+g.StandardActionsWindow.selectedTab = 1
+g.large.disabled = True
+tick()
+check("a button greyed out by being pressed: the glow stays by it", name() == "Small")
+g.large.disabled = False
+tick()
+press("PADDDOWN")
+check("down to a square", name() == "Square")
+check("the bars cannot be reached with nothing picked up", len(g.barButtons) == 1 and len(g.asked) == 0)
+g.held = 5
+tick()
+check("picked up: every bar is shown", list(g.asked.values()) == [True])
+press("PADDDOWN")
+check("and the glow can go down to them, A now putting it there",
+      g.bound("PAD1") == "StandardPlaceButton:LeftButton" and g.bound("8") == "StandardPlaceButton:LeftButton")
+g.named["StandardPlaceButton"].scripts.OnClick(g.named["StandardPlaceButton"])
+check("on that slot", list(g.put.values()) == [61])
+tick()
+check("then back to the square it came from",
+      name() == "Square" and g.bound("PAD1") == "StandardSelectButton:LeftButton"
+      and list(g.asked.values()) == [True, False])
+g.held = 6
+tick()
 g.StandardActionsWindow.shown = False
 tick()
+check("closing the window puts down what was picked up",
+      g.held is None and list(g.asked.values()) == [True, False, True, False])
+check("and the shoulders target again", all(g.bound(k) is None for k in ("PADLSHOULDER", "9", "PADRSHOULDER", "0")))
 
 for opened, closed in (("SomeWindow = window() SomeWindow.shown = true", "SomeWindow = nil"),
                        ("bagsOpen = true", "bagsOpen = false"),
