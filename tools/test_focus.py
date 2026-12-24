@@ -1,0 +1,267 @@
+"""Runs Standard/Focus.lua in Lua 5.1: an open window has the D-pad, A and B.
+
+Run from the project folder:  python tools/test_focus.py
+It cannot detect taint; only the game can.
+"""
+import sys
+from pathlib import Path
+
+from lupa.lua51 import LuaRuntime
+
+root = Path(__file__).resolve().parent.parent
+source = (root / "Standard" / "Focus.lua").read_text(encoding="utf-8")
+
+STUBS = r"""
+inCombat, barsOn = false, true
+function InCombatLockdown() return inCombat end
+Standard = { Glow = function() end, BarsOn = function() return barsOn end }
+UISpecialFrames, panels, bagsOpen, openMenu = { "SomeWindow" }, {}, false, nil
+function GetUIPanel(area) return panels[area] end
+function IsAnyBagOpen() return bagsOpen end
+Menu = { GetManager = function() return { GetOpenMenu = function() return openMenu end } end }
+tip = {}
+GameTooltip = {
+    SetOwner = function() tip = {} end, Show = function() end, Hide = function() tip = {} end,
+    SetMerchantItem = function(_, id) tip.merchant = id end,
+    SetBuybackItem = function(_, id) tip.buyback = id end,
+    SetBagItem = function(_, bag, slot) tip.bag, tip.slot = bag, slot end,
+}
+binding = 0
+
+binds = { ["7"] = "CANCEL", PAD2 = "CANCEL" }
+overrides = {} -- overrides[owner][key]
+function SetOverrideBinding(owner, _, key, command)
+    binding = binding + 1
+    overrides[owner] = overrides[owner] or {}
+    overrides[owner][key] = command
+end
+function SetOverrideBindingClick(owner, _, key, button, mouse)
+    SetOverrideBinding(owner, false, key, button .. (mouse and ":" .. mouse or ""))
+end
+function ClearOverrideBindings(owner) overrides[owner] = nil end
+function GetBindingAction(key) return binds[key] or "" end
+function bound(key)
+    for _, keys in pairs(overrides) do if keys[key] then return keys[key] end end
+end
+
+frames, named = {}, {}
+local function frame(kind, name)
+    local f = { kind = kind, name = name, shown = true, scripts = {}, attributes = {}, children = {}, events = {},
+                points = {} }
+    function f:IsShown() return self.shown end
+    function f:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+    function f:Show() self.shown = true end
+    function f:Hide() self.shown = false end
+    function f:IsForbidden() return false end
+    function f:IsProtected() return false end
+    function f:GetID() return self.id or 0 end
+    function f:IsObjectType(t) return t == self.kind end
+    function f:IsEnabled() return not self.disabled end
+    function f:IsMouseEnabled() return true end
+    function f:GetName() return self.name end
+    function f:GetScript(n) return self.scripts[n] end
+    function f:SetScript(n, fn) self.scripts[n] = fn end
+    function f:GetChildren() return unpack(self.children) end
+    function f:GetCenter() return self.x, self.y end
+    function f:GetEffectiveScale() return 1 end
+    function f:SetAttribute(k, v) self.attributes[k] = v end
+    function f:RegisterEvent(e) self.events[e] = true end
+    function f:RegisterForClicks() end
+    function f:SetFrameStrata() end
+    function f:ClearAllPoints() self.points = {} end
+    function f:SetPoint(point, to) self.points[point] = to end
+    frames[#frames + 1] = f
+    if name then named[name] = f _G[name] = f end
+    return f
+end
+function CreateFrame(kind, name) return frame(kind, name) end
+UIParent = frame("Frame")
+
+entered = {}
+-- A window of the game's, and a button in it at (x, y).
+function window(name) local w = frame("Frame", name) w.shown = false return w end
+function button(parent, name, x, y)
+    local b = frame("Button", name)
+    b.parent, b.x, b.y = parent, x, y
+    b.scripts.OnClick = function() end
+    b.scripts.OnEnter = function(self) entered[#entered + 1] = self end
+    parent.children[#parent.children + 1] = b
+    return b
+end
+
+-- A shop: two rows of goods, its pages under them, its close button in the corner.
+MerchantFrame = window("MerchantFrame")
+MerchantFrame.CloseButton = button(MerchantFrame, nil, 300, 400)
+for i, at in ipairs({ { 50, 300 }, { 150, 300 }, { 50, 250 }, { 150, 250 } }) do
+    button(MerchantFrame, "MerchantItem" .. i .. "ItemButton", at[1], at[2]).id = i
+end
+button(MerchantFrame, "MerchantNextPageButton", 150, 100)
+-- The bags beside it.
+ContainerFrame1 = window("ContainerFrame1")
+ContainerFrameItemButtonMixin = { GetBagID = function() return 0 end }
+bagSlot = button(ContainerFrame1, nil, 500, 280)
+bagSlot.GetBagID, bagSlot.id = ContainerFrameItemButtonMixin.GetBagID, 3
+-- Other item buttons answer "which bag?" too: with nothing, or with a number that is not a slot's.
+buyback = button(MerchantFrame, "MerchantBuyBackItemItemButton", -100, 100)
+buyback.GetBagID = function() end
+equipment = button(MerchantFrame, "SomeEquipmentSlot", -200, 100)
+equipment.GetBagID, equipment.id = function() return 0 end, 16
+-- A talk window, and a popup.
+GossipFrame = window("GossipFrame")
+option = button(GossipFrame, "Option1", 100, 300)
+second = button(GossipFrame, "Option2", 100, 280)
+StaticPopup1 = window("StaticPopup1")
+yes = button(StaticPopup1, "StaticPopup1Button1", 90, 90)
+no = button(StaticPopup1, "StaticPopup1Button2", 190, 90)
+"""
+
+failures = []
+
+
+def check(label, condition):
+    print(("pass  " if condition else "FAIL  ") + label)
+    if not condition:
+        failures.append(label)
+
+
+lua = LuaRuntime(unpack_returned_tuples=True)
+lua.execute(STUBS)
+g = lua.globals()
+g.loadstring(source, "Focus.lua")("Standard")
+ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
+
+
+def tick(seconds=0.2):
+    ticker.scripts.OnUpdate(ticker, seconds)
+
+
+def press(key):
+    """What a D-pad press does: clicks our movement button bound to it."""
+    name = g.bound(key)
+    g.named[name].scripts.OnClick(g.named[name])
+
+
+def lit():
+    return g.named["StandardSelectButton"].attributes.clickbutton
+
+
+def name():
+    return lit().name
+
+
+tick()
+check("before the bars are built, nothing is touched", g.bound("PADDUP") is None and g.bound("7") is None)
+lua.execute('cancelIcon = CreateFrame("Button") cancelIcon.attributes.type = "macro" '
+            'Standard.cancel = { command = "CANCEL", click = cancelIcon }')
+tick()
+check("with nothing open the keys are left alone",
+      all(g.bound(k) is None for k in ("PADDUP", "1", "PAD1", "8", "7", "PAD2")))
+
+lua.execute("panels.left = MerchantFrame MerchantFrame.shown = true ContainerFrame1.shown = true")
+tick()
+check("a shop takes the D-pad, A and B",
+      [g.bound(k) for k in ("PADDUP", "UP", "2", "PADDLEFT", "LEFT", "1")]
+      == ["StandardFocusUp"] * 3 + ["StandardFocusLeft"] * 3 and g.bound("W") is None
+      and g.bound("PAD2") == g.bound("7") == "TOGGLEGAMEMENU" and g.Standard.focused is True)
+check("it starts on the first of the goods, and shows what it is without running the game's own code",
+      name() == "MerchantItem1ItemButton" and g.tip.merchant == 1 and len(g.entered) == 0)
+check("A and 8 buy it: the right button", g.bound("PAD1") == g.bound("8") == "StandardSelectButton:RightButton")
+press("PADDRIGHT")
+check("right", name() == "MerchantItem2ItemButton")
+press("PADDDOWN")
+check("down", name() == "MerchantItem4ItemButton")
+press("PADDLEFT")
+check("left", name() == "MerchantItem3ItemButton")
+press("PADDDOWN")
+check("down again reaches the page button, pressed with the left button",
+      name() == "MerchantNextPageButton" and g.bound("PAD1") == "StandardSelectButton:LeftButton")
+press("PADDDOWN")
+check("nothing further down: it stays", name() == "MerchantNextPageButton")
+press("PADDLEFT")
+check("the buy-back button is pressed with the left button, and shows its own tooltip",
+      name() == "MerchantBuyBackItemItemButton" and g.bound("PAD1") == "StandardSelectButton:LeftButton"
+      and g.entered[len(g.entered)].name == name() and g.tip.bag is None)
+press("PADDLEFT")
+check("an equipment slot is not taken for a bag slot",
+      name() == "SomeEquipmentSlot" and g.bound("PAD1") == "StandardSelectButton:LeftButton" and g.tip.bag is None)
+press("PADDRIGHT")
+press("PADDRIGHT")
+press("PADDUP")
+press("PADDUP")
+press("PADDRIGHT")
+press("PADDRIGHT")
+check("and across into the bags", g.rawequal(lit(), g.bagSlot) and g.bound("PAD1").endswith("RightButton"))
+tick()
+check("a bag slot shows its item", (g.tip.bag, g.tip.slot) == (0, 3))
+before = g.binding
+tick()
+tick()
+check("looking again keeps the place, and binds nothing anew", g.rawequal(lit(), g.bagSlot) and g.binding == before)
+check("the close button is never lit, and the Cancel icon presses it",
+      g.cancelIcon.attributes.type == "click"
+      and g.rawequal(g.cancelIcon.attributes.clickbutton, g.MerchantFrame.CloseButton))
+
+lua.execute("StaticPopup1.shown = true")
+tick(0.01)
+check("a popup is answered first", g.rawequal(lit(), g.yes))
+press("PADDRIGHT")
+check("its two answers", g.rawequal(lit(), g.no))
+press("PADDUP")
+check("and nothing behind it", g.rawequal(lit(), g.no))
+check("the Cancel icon answers no", g.rawequal(g.cancelIcon.attributes.clickbutton, g.no))
+lua.execute("StaticPopup1.shown = false MerchantFrame.shown = false panels.left = nil ContainerFrame1.shown = false")
+tick(0.01)
+check("shut: the keys are the action bar's again",
+      all(g.bound(k) is None for k in ("PADDUP", "1", "PAD1", "8", "7", "PAD2")) and g.Standard.focused is None
+      and g.cancelIcon.attributes.type == "macro" and g.cancelIcon.attributes.clickbutton is None)
+
+lua.execute("panels.left = GossipFrame GossipFrame.shown = true")
+tick()
+check("a talk window starts at the top", name() == "Option1" and g.bound("PAD1") == "StandardSelectButton:LeftButton")
+check("other buttons show their own tooltip", g.entered[len(g.entered)].name == "Option1")
+g.option.shown = False
+tick()
+check("when the lit button goes, another is lit", name() == "Option2")
+g.option.shown = True
+g.inCombat = True
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+check("a fight gives the keys back", g.bound("PADDUP") is None and g.bound("PAD2") is None)
+g.inCombat = False
+tick()
+check("and they return after it", g.bound("PADDUP") == "StandardFocusUp")
+g.barsOn = False
+tick()
+check("bars off: nothing of this", g.bound("PADDUP") is None and g.bound("PAD2") is None)
+g.barsOn = True
+lua.execute("GossipFrame.shown = false panels.left = nil")
+tick()
+
+lua.execute('StandardActionsWindow = CreateFrame("Frame", "StandardActionsWindow") '
+            'StandardActionsWindow.CloseButton = button(StandardActionsWindow, nil, 1, 1)')
+tick()
+check("the Cancel icon closes our own window, which keeps no D-pad",
+      g.rawequal(g.cancelIcon.attributes.clickbutton, g.StandardActionsWindow.CloseButton)
+      and g.bound("PADDUP") is None)
+g.StandardActionsWindow.shown = False
+tick()
+
+for opened, closed in (("SomeWindow = window() SomeWindow.shown = true", "SomeWindow = nil"),
+                       ("bagsOpen = true", "bagsOpen = false"),
+                       ("openMenu = {}", "openMenu = nil")):
+    lua.execute(opened)
+    tick()
+    escape = (g.bound("7"), g.bound("PAD2"), g.bound("PADDUP"))
+    lua.execute(closed)
+    tick()
+    check(f"{opened.split()[0]}: B is Escape, with no buttons to move among",
+          escape == ("TOGGLEGAMEMENU", "TOGGLEGAMEMENU", None) and g.bound("7") is None)
+g.binds["7"] = "SOMETHINGELSE"
+lua.execute("bagsOpen = true")
+tick()
+check("a key of your own on 7 is not taken", g.bound("7") is None and g.bound("PAD2") == "TOGGLEGAMEMENU")
+
+print()
+if failures:
+    print(f"{len(failures)} FAILED")
+    sys.exit(1)
+print("all passed")

@@ -1,0 +1,1199 @@
+-- Standard: the Flat (keyboard) action bars.
+--   * Sets itself up: key bindings, controller bindings, game settings and where the bars go.
+--   * The game's menu bar and bags bar are put away: Select opens the bags, Start the menus.
+--   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
+--   * Fixed buttons: the controller's four actions and the two targets on the main bar; bags and the
+--     menus on Select and Start; with the left trigger, the map and consumables. With the right trigger
+--     or both, 11 and 12 are ordinary slots.
+--   * The left trigger is Shift and the right trigger Alt. Ctrl is the pet bar's, as the game has it.
+--   * What an open window does with the keys is in Focus.lua.
+--
+-- The four bars are the game's own. This file never resizes, moves or hides them: they are placed by
+-- editing the saved Edit Mode layout, and the game does the moving. The menu and bags bars are only
+-- made see-through (SetAlpha) and unclickable: Edit Mode replaces SetScale, SetPoint and Hide on its
+-- frames, and calling those from an addon taints it, but it leaves SetAlpha alone.
+
+local Standard = _G.Standard
+
+-- Buttons 1-4 stand for the D-pad, 5-8 for A/B/X/Y, 9 and 10 for the shoulders, 11 and 12 for
+-- Select and Start, left and right as they sit on the controller. KEYS[n] is the keyboard key for
+-- button n.
+local KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" }
+local BAR_SIZE = #KEYS
+
+-- Order: nothing held, left trigger (Shift), right trigger (Alt), both (Shift+Alt).
+-- triggers: the controller pictures shown beside the bar (numbers in ICONS), under the key's name.
+-- left: the bar is on the left of the screen, so those go on its left. Never between two bars.
+local LAYERS = {
+    { bar = "MainActionBar", button = "ActionButton", command = "ACTIONBUTTON", mods = { "" } },
+    { bar = "MultiBarBottomLeft", button = "MultiBarBottomLeftButton", command = "MULTIACTIONBAR1BUTTON",
+      mods = { "SHIFT-" }, triggers = { 13 }, tag = "Shift", left = true },
+    { bar = "MultiBarBottomRight", button = "MultiBarBottomRightButton", command = "MULTIACTIONBAR2BUTTON",
+      mods = { "ALT-" }, triggers = { 14 }, tag = "Alt" },
+    { bar = "MultiBarRight", button = "MultiBarRightButton", command = "MULTIACTIONBAR3BUTTON",
+      mods = { "ALT-SHIFT-" }, triggers = { 13, 14 }, tag = "Shift+Alt" },
+}
+local MOUSE = { [9] = "BUTTON4", [10] = "BUTTON5" } -- back and forward are the shoulders
+
+-- The controller button for each bar button. The triggers act as Shift and Alt, so a pad press is
+-- the same key binding as the keyboard's.
+local PAD = { "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD3", "PAD4", "PAD2", "PAD1",
+    "PADLSHOULDER", "PADRSHOULDER", "PADBACK", "PADFORWARD" }
+local PAD_MODS = { "", "SHIFT-", "ALT-", "ALT-SHIFT-" } -- by layer
+
+-- The game's own B button on the controller bars. It exists in keyboard mode too, and pressing it
+-- runs the game's code: stop casting, else stop targeting, else clear target. It opens no menu.
+local GAME_BAR = "GamepadMainActionBarFramePageUnitTopCenteredAnchorTopBarActionButton"
+local BACK_BUTTON = GAME_BAR .. "7"
+
+-- Clicking one of our icons does the same as its key. Keys can use any binding but a click cannot,
+-- so a click presses the game's own button for that action, as a macro "/click".
+local function click(name)
+    return "/click " .. name .. " LeftButton"
+end
+local function press(name) -- for buttons that act as they go down, then let go
+    return "/click " .. name .. " LeftButton 1\n/click " .. name .. " LeftButton 0"
+end
+local INTERACT_CLICK = press(GAME_BAR .. "5")
+local INSPECT_CLICK = click("StandardInspectButton")
+
+-- The controller button drawn on each bar button: {atlas pattern, names for buttons 1-12, then the
+-- two triggers}. The game's own controller pictures, matching the controller that is plugged in.
+local XBOX = { "gamepad-xbox1-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
+    "buttonx", "buttony", "buttonb", "buttona", "trigger-lb", "trigger-rb", "view", "menu",
+    "trigger-lt", "trigger-rt" } }
+local ICONS = {
+    Shapes = { "gamepad-ps-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
+        "buttonsquare", "buttontriangle", "buttoncircle", "buttoncrox", "triggerl1", "triggerr1", "touchpad", "menu",
+        "triggerl2", "triggerr2" } },
+    Reverse = { "gamepad-switch-128x-%s-normal", { "dpad-left", "dpad-up", "dpad-right", "dpad-down",
+        "face-y", "face-x", "face-a", "face-b", "shoulder-l", "shoulder-r", "minus", "plus", "zl", "zr" } },
+}
+local MOUSE_ICONS = { BUTTON1 = "left", BUTTON2 = "right", BUTTON4 = "back", BUTTON5 = "forward" }
+local MEDIA = "Interface\\AddOns\\Standard\\Media\\mouse-"
+-- Raise this when the preset keys change, and they are set again at the next login.
+local PRESET = 7
+local PING = "TOGGLEPINGLISTENER"                  -- the game's ping, on the right stick's click
+local OLD_FOOD = "CLICK StandardFoodButton:LeftButton" -- what an earlier version put there
+
+-- Key 5 on a live enemy: shoot if there is something to shoot with, otherwise melee. "!" stops a
+-- second press from switching the wand off. A hunter has no "Shoot" spell, so /startattack is what
+-- runs and the game chooses bow or melee.
+local ATTACK_MACRO = "/cast [worn:Wands] !Shoot; [worn:Bows] Shoot Bow; [worn:Crossbows] Shoot Crossbow; "
+    .. "[worn:Guns] Shoot Gun; [worn:Thrown] Throw\n/startattack [noworn:Wands]"
+
+-- Buttons that always do the same thing, per bar: the controller's four actions on the main bar
+-- (X, Y, B, A), the two targets on the shoulders, and what Select and Start do on their own and with
+-- the left trigger.
+local function action(command, label, macro, icon, atlas)
+    return { command = command, label = label, macro = macro,
+        icon = icon and ("Interface\\Icons\\" .. icon), atlas = atlas }
+end
+local FIXED = {
+    {
+        [5] = action("INTERACTTARGET", "Attack / Interact", INTERACT_CLICK, "INV_Sword_04"),
+        [6] = action("CLICK StandardInspectButton:LeftButton", "Interact, otherwise inspect", INSPECT_CLICK,
+            nil, "crosshair_inspect_32"),
+        [7] = action("CLICK " .. BACK_BUTTON .. ":LeftButton", "Cancel", press(BACK_BUTTON), nil, "128-redbutton-exit"),
+        [8] = action("JUMP", "Jump", press(GAME_BAR .. "8"), nil, "gamepad-ability-icon-jump"),
+        -- A shoulder on its own targets, like Tab. The pictures are the controller screen's own.
+        [9] = action("TARGETNEARESTFRIEND", "Target a friend", "/targetfriend", nil, "gamepad-targeting-friendly"),
+        [10] = action("TARGETNEARESTENEMY", "Target an enemy", "/targetenemy", nil, "gamepad-targeting-hostile"),
+        [11] = action("OPENALLBAGS", "Bags", click("MainMenuBarBackpackButton"), "INV_Misc_Bag_08"),
+        [12] = action("CLICK StandardStartButton:LeftButton", "Menus (Start again: Game Menu)",
+            click("StandardStartButton"), "INV_Misc_Gear_01"),
+    },
+    {
+        [11] = action("TOGGLEQUESTLOG", "Map and quest log", click("QuestLogMicroButton"), "INV_Misc_Map_01"),
+        [12] = action("CLICK StandardFoodButton:LeftButton", "Consumables", click("StandardFoodButton"),
+            "INV_Misc_Food_15"),
+    },
+    {
+        [11] = action("TOGGLEPROFESSIONBOOK", "Professions", click("ProfessionMicroButton"),
+            "INV_SideTab_Professions_c60"),
+        [12] = action("TOGGLESPELLBOOK", "Spellbook", click("SpellbookMicroButton"), "INV_Misc_Book_09"),
+    },
+    {
+        [11] = action("TOGGLETALENTS", "Talents", click("TalentMicroButton"), "Ability_Marksmanship"),
+        [12] = action("TOGGLECHARACTER0", "Character", click("CharacterMicroButton"), "INV_Chest_Chain"),
+    },
+}
+
+-- The buttons of ours that are not menus, for the Standard window (see Actions.lua).
+-- art: the picture the game's own controller display uses for that action. A macro cannot carry it
+-- (only a file from the icon folder), so the window and our bars draw it over the macro's icon.
+local function draggable(title, body, icon, where, art)
+    return { id = "play-" .. title, title = title, macro = title, body = body, icon = icon, where = where,
+        art = art }
+end
+Standard.playButtons = {
+    draggable("Attack", ATTACK_MACRO, "INV_Sword_04", "5 / X"),
+    draggable("Interact", INTERACT_CLICK, "INV_Misc_Gear_02", "5 / X and 6 / Y",
+        { texture = "Interface\\Cursor\\Interact", grey = true }),
+    draggable("Inspect", INSPECT_CLICK, "INV_Misc_Spyglass_03", "6 / Y",
+        { atlas = "crosshair_inspect_32", grey = true }),
+    draggable("Cancel", press(BACK_BUTTON), "Spell_ChargeNegative", "7 / B", { atlas = "128-redbutton-exit" }),
+    draggable("Jump", press(GAME_BAR .. "8"), "Ability_Rogue_Sprint", "8 / A",
+        { atlas = "gamepad-ability-icon-jump" }),
+    draggable("Target friend", "/targetfriend", "Spell_Holy_Heal", "9 / LB",
+        { atlas = "gamepad-targeting-friendly" }),
+    draggable("Target enemy", "/targetenemy", "Ability_Hunter_SniperShot", "0 / RB",
+        { atlas = "gamepad-targeting-hostile" }),
+}
+
+-- Draws such a picture on texture.
+function Standard.DrawArt(texture, art)
+    if art.atlas then
+        texture:SetAtlas(art.atlas)
+    else
+        texture:SetTexture(art.texture)
+    end
+    texture:SetDesaturated(art.grey or false)
+end
+
+local function trim(text)
+    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- The picture for a macro of this name, if it is one of ours above.
+local function artFor(name)
+    for _, item in ipairs(Standard.playButtons) do
+        if item.art and item.macro == name then
+            local index = GetMacroIndexByName(name)
+            local _, _, body = GetMacroInfo(index)
+            return body and trim(body) == trim(item.body) and item.art or nil
+        end
+    end
+end
+
+-- The key or command a bar button works through.
+local function commandFor(layer, n)
+    local fixed = FIXED[layer][n]
+    return fixed and fixed.command or LAYERS[layer].command .. n
+end
+
+local db
+local built = false
+local outlines = {}     -- outlines[layer][n] = our glow around that action button
+local covers = {}       -- covers[layer][n] = our picture of a fixed action, over that button
+local clicks = {}       -- clicks[layer][n] = the secure button on top of it that takes the mouse
+local labels = {}       -- labels[layer][n] = our key label on that button
+local tags = {}         -- tags[layer] = the trigger pictures and key name beside that bar
+local mouseWas = {}     -- what the game's frames had before we made them unclickable
+local hidden = {}       -- the game bars we are currently hiding
+local lastController    -- controller mode as of the last apply()
+local gameMenuHome      -- where the game's own Game Menu button was before we moved it
+local gameMenuSlot      -- and where we put it
+local windowCommands    -- the key binding behind each of our menu macros, by its name
+
+local function say(text)
+    print("|cff33ccffStandard|r " .. text)
+end
+
+-- In controller mode the game shows its own interface, so we stay out of it.
+local function controllerInUse()
+    return C_InputInterfaceStyle ~= nil
+        and C_InputInterfaceStyle.GetCurrentStyle() == Enum.InputDeviceInterfaceType.Gamepad
+end
+
+local function barsOn()
+    return db ~= nil and db.bars ~= false and not controllerInUse()
+end
+
+-- Highlight ----------------------------------------------------------------
+
+local function activeLayer()
+    local shift, alt = IsShiftKeyDown(), IsAltKeyDown()
+    if shift and alt then
+        return 4
+    elseif shift then
+        return 2
+    elseif alt then
+        return 3
+    end
+    return 1
+end
+
+local function controllerIcons()
+    local device = C_GamePad and C_GamePad.GetActiveDeviceID()
+    local state = device and C_GamePad.GetDeviceMappedState(device)
+    return ICONS[state and state.labelStyle] or XBOX
+end
+
+-- The controller's picture for a button: 1-4 the D-pad, 5-8 the faces, 9 and 10 the shoulders.
+function Standard.PadIcon(n)
+    local icons = controllerIcons()
+    return icons[1]:format(icons[2][n])
+end
+
+-- Mouse buttons that press the same thing get a small picture beside the key.
+local function updateMouseIcons()
+    for layer, list in ipairs(labels) do
+        for n, label in pairs(list) do
+            local command, found = commandFor(layer, n), nil
+            for button, name in pairs(MOUSE_ICONS) do
+                for _, mod in ipairs(LAYERS[layer].mods) do
+                    if GetBindingAction(mod .. button) == command then
+                        found = name
+                    end
+                end
+            end
+            label.mouse:SetShown(found ~= nil)
+            if found then
+                label.mouse:SetTexture(MEDIA .. found)
+            end
+        end
+    end
+end
+
+-- The game's own key for a window (C, P, N, L and so on), not counting the keys we bound.
+local function windowKey(command)
+    for _, key in ipairs({ GetBindingKey(command) }) do
+        local ours = key:find("PAD", 1, true)
+        for _, info in ipairs(LAYERS) do
+            for _, mod in ipairs(info.mods) do
+                ours = ours or key == mod .. KEYS[BAR_SIZE - 1] or key == mod .. KEYS[BAR_SIZE]
+            end
+        end
+        if not ours then
+            return (key:gsub("ESCAPE", "Esc"):gsub("SHIFT%-", "s-"):gsub("CTRL%-", "c-"):gsub("ALT%-", "a-"))
+        end
+    end
+end
+Standard.WindowKey = windowKey
+
+-- Shown in gold on the Start and Select icons.
+local function updateWindowKeys()
+    for layer, list in ipairs(labels) do
+        for n = BAR_SIZE - 1, BAR_SIZE do
+            local label, fixed = list[n], FIXED[layer][n]
+            if label and fixed then
+                label.window:SetText(windowKey(fixed.command) or "")
+            end
+        end
+    end
+end
+
+-- The same on a slot holding one of our menu macros, in place of the macro's name.
+local function showWindowKey(button, label, on)
+    if not windowCommands then
+        if not Standard.shortcuts then
+            return
+        end
+        windowCommands = {}
+        for _, item in ipairs(Standard.shortcuts) do
+            windowCommands[item.macro] = item.command
+        end
+    end
+    local text = on and button.action and C_ActionBar.GetActionText(button.action)
+    local art = text and artFor(text)
+    if art then
+        Standard.DrawArt(label.art, art)
+    end
+    label.art:SetShown(art ~= nil)
+    label.edge:SetShown(art ~= nil)
+    local command = text and windowCommands[text]
+    local key = command and windowKey(command)
+    if key or label.keyed then
+        label.window:SetText(key or "")
+        if button.Name then
+            button.Name:SetAlpha(key and 0 or 1)
+        end
+        label.keyed = key ~= nil
+    end
+end
+
+-- The game's Game Menu button only answers a mouse that is on it, so a button of ours cannot press it.
+-- Instead it sits unseen over the middle of the menus on Start, and the click lands on the real thing.
+-- It is made that square's child, so it goes away with the menu.
+local function placeGameMenuButton(slot)
+    local button = MainMenuMicroButton
+    if not button or InCombatLockdown() then
+        return
+    end
+    if not slot then
+        if not gameMenuHome then
+            return
+        end
+        local home, was = gameMenuHome, gameMenuSlot
+        gameMenuHome, gameMenuSlot = nil, nil
+        if button:GetParent() == was then -- not if the game has moved it itself since
+            button:SetParent(home.parent)
+        end
+        if select(2, button:GetPoint(1)) == was then
+            button:ClearAllPoints()
+            for _, point in ipairs(home.points) do
+                button:SetPoint(unpack(point, 1, 5))
+            end
+        end
+        button:SetFrameStrata(home.strata)
+        button:SetFrameLevel(home.level)
+        button:SetAlpha(1)
+        button:EnableMouse(not hidden[MicroMenu])
+        return
+    end
+    if not gameMenuHome then
+        gameMenuHome = { parent = button:GetParent(), strata = button:GetFrameStrata(),
+            level = button:GetFrameLevel(), points = {} }
+        for i = 1, button:GetNumPoints() do
+            gameMenuHome.points[i] = { button:GetPoint(i) }
+        end
+    elseif button:GetParent() == slot then
+        return
+    end
+    gameMenuSlot = slot
+    button:SetParent(slot)
+    button:ClearAllPoints()
+    button:SetAllPoints(slot)
+    button:SetFrameStrata("DIALOG")
+    button:SetFrameLevel(slot:GetFrameLevel() + 5)
+    button:SetAlpha(0)
+    button:EnableMouse(true)
+end
+
+-- Grid.lua asks for this as the menus on Start open.
+function Standard.PlaceGameMenuButton(slot)
+    if barsOn() then
+        placeGameMenuButton(slot)
+    end
+end
+
+local function updateOverlay()
+    if not built then
+        return
+    end
+    local on = barsOn()
+    local active = on and activeLayer()
+    if active == 1 and Standard.focused then
+        active = nil -- the D-pad is in a window, not on bar 1
+    end
+    local icons = controllerIcons()
+    for layer, info in ipairs(LAYERS) do
+        local barShown = _G[info.bar] and _G[info.bar]:IsVisible()
+        for n = 1, BAR_SIZE do
+            local button = _G[info.button .. n]
+            local outline, label, cover = outlines[layer][n], labels[layer][n], covers[layer][n]
+            if outline then
+                outline:SetShown(layer == active and button:IsVisible())
+                outline.icon:SetAtlas(icons[1]:format(icons[2][n]))
+            end
+            if label then
+                label:SetShown(on and button:IsVisible())
+                if not FIXED[layer][n] then
+                    showWindowKey(button, label, on)
+                end
+                -- The game's own label is hidden. It still turns red out of range, so ours copies that.
+                local hotKey = button.HotKey
+                if hotKey then
+                    hotKey:SetAlpha(on and 0 or 1)
+                    local r, g = hotKey:GetVertexColor()
+                    if r > 0.7 and g < 0.3 then
+                        label.text:SetTextColor(1, 0.15, 0.15)
+                    else
+                        label.text:SetTextColor(1, 1, 1)
+                    end
+                end
+            end
+            -- A cover is only shown while its key really does that action.
+            if cover then
+                local shown = on and barShown
+                    and GetBindingAction(info.mods[1] .. KEYS[n]) == FIXED[layer][n].command or false
+                cover:SetShown(shown)
+                if clicks[layer][n] and not InCombatLockdown() then
+                    clicks[layer][n]:SetShown(shown) -- protected, so only out of combat
+                end
+            end
+        end
+        local tag = tags[layer]
+        if tag then
+            tag:SetShown(on and barShown or false)
+            for i, texture in ipairs(tag.icons) do
+                texture:SetAtlas(icons[1]:format(icons[2][info.triggers[i]]))
+            end
+        end
+    end
+end
+
+-- A frame of our own on top of the button. It is not a child of it, so the bar's layout ignores it.
+-- The glow is the one the grid menus use, and lies round the button, not over it.
+local function makeOutline(button, n)
+    local outline = CreateFrame("Frame", nil, UIParent)
+    outline:SetFrameStrata("MEDIUM")
+    outline:SetFrameLevel(610)
+    outline:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+    outline:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
+    Standard.Glow(outline)
+    if n <= 4 then
+        outline.icon = Standard.DPadPicture(outline, 28)
+        outline.icon:SetPoint("TOPLEFT", -4, 4)
+    else
+        outline.icon = outline:CreateTexture(nil, "OVERLAY")
+        outline.icon:SetSize(20, 20)
+        outline.icon:SetPoint("TOPLEFT", 1, -1)
+    end
+    outline:Hide()
+    return outline
+end
+
+-- Default actions -----------------------------------------------------------
+
+local function tooltip(frame, label)
+    frame:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText(label)
+        GameTooltip:Show()
+    end)
+    frame:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+end
+
+-- The square frame the game draws round a button, for a picture of ours that covers the button's own.
+local function squareFrame(frame, layer)
+    local edge = frame:CreateTexture(nil, layer)
+    edge:SetAtlas("UI-HUD-ActionBar-IconFrame")
+    edge:SetPoint("TOPLEFT")
+    edge:SetPoint("BOTTOMRIGHT", 1, 0)
+    return edge
+end
+
+-- Our own frame on top of the button. It takes the mouse, so a click cannot cast what is under it.
+local function makeCover(button, fixed)
+    local cover = CreateFrame("Frame", nil, UIParent)
+    cover:SetFrameStrata("MEDIUM")
+    cover:SetFrameLevel(600)
+    cover:SetAllPoints(button)
+    cover:EnableMouse(true)
+    local back = cover:CreateTexture(nil, "BACKGROUND")
+    back:SetAllPoints()
+    back:SetColorTexture(0, 0, 0, 1)
+    local icon = cover:CreateTexture(nil, "ARTWORK")
+    icon:SetAllPoints()
+    if fixed.atlas then
+        icon:SetAtlas(fixed.atlas)
+    else
+        icon:SetTexture(fixed.icon)
+    end
+    squareFrame(cover, "OVERLAY")
+    cover:Hide()
+    return cover
+end
+
+local function makeClick(button, fixed)
+    local secure = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+    secure:SetFrameStrata("MEDIUM")
+    secure:SetFrameLevel(606)
+    secure:SetAllPoints(button)
+    secure:SetAttribute("type", "macro")
+    secure:SetAttribute("macrotext", fixed.macro)
+    secure:SetAttribute("useOnKeyDown", false)
+    secure:RegisterForClicks("AnyUp")
+    tooltip(secure, fixed.label)
+    secure:Hide()
+    return secure
+end
+
+-- The key alone ("1" to "="): the tag beside the bar says what to hold with it.
+local function makeLabel(button, n)
+    local label = CreateFrame("Frame", nil, UIParent)
+    label:SetFrameStrata("MEDIUM")
+    label:SetFrameLevel(605)
+    label:SetPoint("TOPLEFT", button, "TOPLEFT")
+    label:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT")
+    label.art = label:CreateTexture(nil, "BACKGROUND") -- see artFor
+    label.art:SetAllPoints()
+    label.art:Hide()
+    label.edge = squareFrame(label, "BORDER")
+    label.edge:Hide()
+    label.text = label:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    label.text:SetPoint("TOPRIGHT", -3, -4)
+    label.text:SetText(KEYS[n])
+    label.mouse = label:CreateTexture(nil, "OVERLAY")
+    label.mouse:SetSize(19, 19)
+    label.mouse:SetPoint("TOPRIGHT", -12, -1)
+    label.mouse:Hide()
+    label.window = label:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+    label.window:SetPoint("BOTTOM", 0, 3)
+    label.window:SetTextColor(1, 0.82, 0)
+    label:Hide()
+    return label
+end
+
+local function makeTag(button, info)
+    local tag = CreateFrame("Frame", nil, UIParent)
+    tag:SetFrameStrata("MEDIUM")
+    tag:SetFrameLevel(605)
+    tag:SetSize(26, 44)
+    local near, far = "LEFT", "RIGHT"
+    if info.left then
+        near, far = "RIGHT", "LEFT"
+    end
+    tag:SetPoint(near, button, far, info.left and -2 or 2, 0)
+    tag.icons = {}
+    local size = #info.triggers == 1 and 24 or 15
+    for i = 1, #info.triggers do
+        local icon = tag:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(size, size)
+        icon:SetPoint("BOTTOM", 0, (#info.triggers - i) * size)
+        tag.icons[i] = icon
+    end
+    tag.word = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    -- The word on top, clear of the art below the bars. A long one grows away from the bar.
+    tag.word:SetPoint(info.left and "TOPRIGHT" or "TOPLEFT", 0, 0)
+    tag.word:SetText(info.tag)
+    tag:Hide()
+    return tag
+end
+
+-- Keys 5 and 6 --------------------------------------------------------------
+
+-- What they do depends on what is in front of you:
+--   5: out of combat interact first and attack second; in combat attack first, interact otherwise.
+--   6: interact if there is something to interact with, otherwise inspect.
+-- Addons cannot change keys in combat, but a secure snippet can. It only sees units, so out of
+-- combat we look ourselves, which also finds objects.
+local function liveEnemy(unit)
+    return UnitExists(unit) and UnitCanAttack("player", unit) and not UnitIsDead(unit)
+end
+
+local function somethingToUse()
+    return UnitGUID("softinteract") ~= nil and not liveEnemy("softinteract")
+end
+
+-- base: the key's normal binding. other: what it becomes when wanted() or the combat condition says.
+local SWITCHES = {
+    { keys = { "5", PAD[5] }, base = FIXED[1][5].command, other = "CLICK StandardAttackButton:LeftButton",
+      button = 5, baseMacro = INTERACT_CLICK, otherMacro = ATTACK_MACRO,
+      combat = "[combat,harm,nodead][combat,@softenemy,harm,nodead] other; [combat] base; calm",
+      wanted = function()
+          return not somethingToUse() and (liveEnemy("target") or liveEnemy("softenemy"))
+      end },
+    { keys = { "6", PAD[6] }, base = FIXED[1][6].command, other = "INTERACTTARGET",
+      button = 6, baseMacro = INSPECT_CLICK, otherMacro = INTERACT_CLICK,
+      combat = "[combat,@softinteract,exists,noharm][combat,@softinteract,dead] other; [combat] base; calm",
+      wanted = somethingToUse },
+}
+
+local function buildSwitches()
+    local attack = CreateFrame("Button", "StandardAttackButton", UIParent, "SecureActionButtonTemplate")
+    attack:SetAttribute("type", "macro")
+    attack:SetAttribute("macrotext", ATTACK_MACRO)
+    attack:SetAttribute("useOnKeyDown", false)
+    attack:RegisterForClicks("AnyUp")
+
+    for _, switch in ipairs(SWITCHES) do
+        switch.frame = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        -- "calm" (out of combat) does nothing here: refreshSwitches decides then.
+        local set = {}
+        for _, key in ipairs(switch.keys) do
+            set[#set + 1] = ('self:SetBinding(true, "%s", "%s")'):format(key, switch.other)
+        end
+        switch.click = clicks[1][switch.button]
+        if switch.click then
+            SecureHandlerSetFrameRef(switch.frame, "click", switch.click)
+        end
+        switch.frame:SetAttribute("text-base", switch.baseMacro)
+        switch.frame:SetAttribute("text-other", switch.otherMacro)
+        switch.frame:SetAttribute("_onstate-use", ([[
+            if newstate == "other" then
+                self:ClearBindings()
+                %s
+            elseif newstate == "base" then
+                self:ClearBindings()
+            else
+                return
+            end
+            local click = self:GetFrameRef("click")
+            if click then
+                click:SetAttribute("macrotext", self:GetAttribute("text-" .. newstate))
+            end
+        ]]):format(table.concat(set, "\n")))
+    end
+end
+
+local function refreshSwitches()
+    if not built or InCombatLockdown() then
+        return
+    end
+    for _, switch in ipairs(SWITCHES) do
+        -- Only while the key is still what the preset made it.
+        local key = switch.keys[1]
+        local on = GetBindingAction(key) == switch.base
+        if on ~= (switch.on or false) then
+            switch.on = on
+            UnregisterStateDriver(switch.frame, "use")
+            ClearOverrideBindings(switch.frame)
+            if on then
+                switch.frame:SetAttribute("state-use", nil)
+                RegisterStateDriver(switch.frame, "use", switch.combat)
+            end
+        end
+        if on then
+            local want = switch.wanted() and true or false
+            if want ~= (GetBindingAction(key, true) == switch.other) then
+                if want then
+                    for _, each in ipairs(switch.keys) do
+                        SetOverrideBinding(switch.frame, true, each, switch.other)
+                    end
+                else
+                    ClearOverrideBindings(switch.frame)
+                end
+            end
+            if switch.click then
+                switch.click:SetAttribute("macrotext", want and switch.otherMacro or switch.baseMacro)
+            end
+        end
+    end
+end
+
+-- Menu and bags ------------------------------------------------------------
+
+local function eachFrame(frame, fn)
+    if frame:IsForbidden() then
+        return
+    end
+    fn(frame)
+    for _, child in ipairs({ frame:GetChildren() }) do
+        eachFrame(child, fn)
+    end
+end
+
+local function setGameBar(bar, visible)
+    -- Only ever restore what we hid ourselves; the game may be hiding a bar for its own reasons.
+    if not bar or (visible and not hidden[bar]) then
+        return
+    end
+    hidden[bar] = not visible or nil
+    bar:SetAlpha(visible and 1 or 0)
+    eachFrame(bar, function(frame)
+        if InCombatLockdown() and frame:IsProtected() then
+            return
+        end
+        if not visible then
+            if mouseWas[frame] == nil then
+                mouseWas[frame] = frame:IsMouseEnabled()
+            end
+            frame:EnableMouse(false)
+        elseif mouseWas[frame] ~= nil then
+            frame:EnableMouse(mouseWas[frame])
+            mouseWas[frame] = nil
+        end
+    end)
+end
+
+-- Bar 1 has a frame and dividers of its own behind it, which the others have not. Made see-through, so
+-- that all four look alike. The game makes new dividers as buttons come and go, so this is repeated.
+local function barArt(shown)
+    local alpha = shown and 1 or 0
+    if MainActionBar.BorderArt then
+        MainActionBar.BorderArt:SetAlpha(alpha)
+    end
+    for _, name in ipairs({ "HorizontalDividersPool", "VerticalDividersPool" }) do
+        local pool = MainActionBar[name]
+        if pool then
+            for divider in pool:EnumerateActive() do
+                divider:SetAlpha(alpha)
+            end
+        end
+    end
+end
+
+local function build()
+    for layer, info in ipairs(LAYERS) do
+        outlines[layer], labels[layer], covers[layer], clicks[layer] = {}, {}, {}, {}
+        for n = 1, BAR_SIZE do
+            local button = _G[info.button .. n]
+            if button then
+                outlines[layer][n] = makeOutline(button, n)
+                labels[layer][n] = makeLabel(button, n)
+                if FIXED[layer][n] then
+                    covers[layer][n] = makeCover(button, FIXED[layer][n])
+                    if FIXED[layer][n].macro then
+                        clicks[layer][n] = makeClick(button, FIXED[layer][n])
+                    end
+                end
+                if info.triggers and n == (info.left and 1 or BAR_SIZE) then
+                    tags[layer] = makeTag(button, info)
+                end
+            end
+        end
+    end
+    -- Inspect: opens the target's menu. Only a secure button may do that without tainting the menu.
+    local inspect = CreateFrame("Button", "StandardInspectButton", UIParent, "SecureActionButtonTemplate")
+    inspect:SetAttribute("type", "togglemenu")
+    inspect:SetAttribute("unit", "target")
+    inspect:SetAttribute("useOnKeyDown", false)
+    inspect:RegisterForClicks("AnyUp")
+
+    buildSwitches()
+    -- With a menu open, clicking Cancel closes it.
+    if clicks[1][7] then
+        Standard.CloseMenusWith(clicks[1][7])
+    end
+    Standard.cancel = { command = FIXED[1][7].command, click = clicks[1][7] } -- for Focus.lua
+    built = true
+    -- The group finder is loaded by the game only when first opened; its key needs it loaded.
+    C_AddOns.LoadAddOn("Blizzard_GroupFinder_VanillaStyle")
+end
+
+local function apply()
+    if not db or InCombatLockdown() then
+        return -- PLAYER_REGEN_ENABLED applies it
+    end
+    if not built then
+        build()
+    end
+    lastController = controllerInUse()
+    local on = barsOn()
+    placeGameMenuButton(nil)
+    setGameBar(MicroMenu, not on)
+    setGameBar(BagsBar, not on)
+    barArt(not on)
+    updateMouseIcons()
+    updateWindowKeys()
+    refreshSwitches()
+    updateOverlay()
+end
+
+-- Key bindings --------------------------------------------------------------
+
+local function presetKeys()
+    local list = {}
+    for layer, info in ipairs(LAYERS) do
+        for n = 1, BAR_SIZE do
+            local command = commandFor(layer, n)
+            for _, mod in ipairs(info.mods) do
+                list[#list + 1] = { mod .. KEYS[n], command }
+                if MOUSE[n] then
+                    list[#list + 1] = { mod .. MOUSE[n], command }
+                end
+            end
+            list[#list + 1] = { PAD_MODS[layer] .. PAD[n], command }
+        end
+    end
+    list[#list + 1] = { "PADRSTICK", PING }
+    return list
+end
+
+Standard.BarsOn = barsOn
+
+-- The action bar buttons themselves. Only these have their old keys cleared: jump, cancel and
+-- interact and the windows keep theirs (Space, Escape, F, C, M and so on).
+local function barCommands()
+    local list = {}
+    for _, info in ipairs(LAYERS) do
+        for n = 1, BAR_SIZE do
+            list[#list + 1] = info.command .. n
+        end
+    end
+    return list
+end
+
+local function bindingOwner()
+    if GetCurrentBindingSet() == 2 then
+        return (UnitName("player"))
+    end
+    return "account"
+end
+
+-- Game settings the keys rely on: the interact key, action targeting (picks a nearby enemy for you)
+-- and auto attack / auto shot (swaps between melee and ranged). The rest make the controller a
+-- second keyboard: the game's separate controller screen off, left trigger Shift, right trigger Alt.
+local function gameSettings()
+    return {
+        { save = "interact", cvar = "softTargetInteract", value = Enum.SoftTargetEnableFlags.Any },
+        { save = "actionTargeting", cvar = "softTargetEnemy", value = Enum.SoftTargetEnableFlags.Any },
+        { save = "autoRanged", cvar = "autoRangedCombat", value = 1 },
+        { save = "padScreen", cvar = "InputDeviceInterfaceStyle", value = Enum.InputDeviceInterfaceType.Mkb },
+        { save = "padOn", cvar = "GamePadEnable", value = 1 },
+        { save = "padShift", cvar = "GamePadEmulateShift", value = "PADLTRIGGER" },
+        { save = "padCtrl", cvar = "GamePadEmulateCtrl", value = "none" },
+        { save = "padAlt", cvar = "GamePadEmulateAlt", value = "PADRTRIGGER" },
+        { save = "padEsc", cvar = "GamePadEmulateEsc", value = "none" },
+        -- The game's right-stick cursor takes the right trigger as its left click, so the trigger
+        -- stops being Alt whenever a window brings the cursor up. The D-pad works windows instead.
+        { save = "padCursor", cvar = "GamePadCursorAutoEnable", value = 0 },
+        { save = "padLeftClick", cvar = "GamePadCursorLeftClick", value = "none" },
+        { save = "padRightClick", cvar = "GamePadCursorRightClick", value = "none" },
+    }
+end
+
+-- Keys the preset used before and does not now go back to what they were.
+local function release(list, backup)
+    local claimed, ours, bar = {}, {}, {}
+    for _, command in ipairs(barCommands()) do
+        ours[command], bar[command] = true, true
+    end
+    for _, bind in ipairs(list) do
+        claimed[bind[1]], ours[bind[2]] = true, true
+    end
+    for key, command in pairs(backup.keys) do
+        local now = GetBindingAction(key)
+        if not claimed[key] and (now == "" or ours[now]) and not bar[command] then
+            if command ~= "" then
+                SetBinding(key, command)
+            else
+                SetBinding(key)
+            end
+        end
+    end
+    -- The pet bar has its usual keys.
+    for n = 1, 10 do
+        local key = "CTRL-" .. KEYS[n]
+        local now = GetBindingAction(key)
+        if now == "" or ours[now] then
+            if backup.keys[key] == nil then
+                backup.keys[key] = now -- so undoing takes it off again
+            end
+            SetBinding(key, "BONUSACTIONBUTTON" .. n)
+        end
+    end
+end
+
+-- automatic: at login, without being asked. A reload is then only suggested, never forced.
+local function setKeys(automatic)
+    local list = presetKeys()
+    local owner = bindingOwner()
+    db.keyBackup = db.keyBackup or {}
+    -- A key is recorded the first time only, so running this twice does not lose your own keys.
+    -- Keys the preset did not cover last time are still added.
+    local backup = db.keyBackup[owner]
+    if not backup then
+        backup = { keys = {}, selfCast = GetModifiedClick("SELFCAST") }
+        db.keyBackup[owner] = backup
+    end
+    local function remember(key, command)
+        if backup.keys[key] == nil then
+            backup.keys[key] = command
+        end
+    end
+    for _, bind in ipairs(list) do
+        remember(bind[1], GetBindingAction(bind[1]) or "")
+    end
+    local commands = barCommands()
+    for _, command in ipairs(commands) do
+        for _, old in ipairs({ GetBindingKey(command) }) do
+            remember(old, command)
+        end
+    end
+    -- Clear what these buttons were on, so their labels show the new keys.
+    for _, command in ipairs(commands) do
+        for _, old in ipairs({ GetBindingKey(command) }) do
+            SetBinding(old)
+        end
+    end
+    for _, bind in ipairs(list) do
+        SetBinding(bind[1], bind[2])
+    end
+    release(list, backup)
+    local reload = false
+    for _, setting in ipairs(gameSettings()) do
+        local old = GetCVar(setting.cvar)
+        if old ~= nil then
+            if backup[setting.save] == nil then
+                backup[setting.save] = old
+            end
+            SetCVar(setting.cvar, setting.value)
+            -- Leaving the controller screen rebuilds the interface; reload so it starts clean.
+            if setting.save == "padScreen" and old ~= tostring(setting.value) then
+                reload = true
+            end
+        end
+    end
+    -- With Alt as the self-cast key, every Alt ability would be cast on yourself.
+    SetModifiedClick("SELFCAST", "NONE")
+    SaveBindings(GetCurrentBindingSet())
+    db.keysVersion = db.keysVersion or {}
+    db.keysVersion[owner] = PRESET
+    if db.keysOff then
+        db.keysOff[owner] = nil
+    end
+    say("Keys and controller set up. /std keys undo puts your old ones back.")
+    if reload then
+        if automatic then
+            say("Type /reload once to finish.")
+        else
+            ReloadUI()
+        end
+    end
+end
+
+local function undoKeys()
+    local owner = bindingOwner()
+    local backup = db.keyBackup and db.keyBackup[owner]
+    if not backup then
+        say("No saved keys to put back.")
+        return
+    end
+    for key, command in pairs(backup.keys) do
+        if command ~= "" then
+            SetBinding(key, command)
+        else
+            SetBinding(key)
+        end
+    end
+    SetModifiedClick("SELFCAST", backup.selfCast or "ALT")
+    for _, setting in ipairs(gameSettings()) do
+        if backup[setting.save] then
+            SetCVar(setting.cvar, backup[setting.save])
+        end
+    end
+    SaveBindings(GetCurrentBindingSet())
+    db.keyBackup[owner] = nil
+    db.keysOff = db.keysOff or {}
+    db.keysOff[owner] = true -- so the next login does not set them again
+    say("Your old keys and settings are back.")
+end
+
+-- Where the bars go ---------------------------------------------------------
+
+-- The arrangement, as set out by hand in Edit Mode: the XP bar in the middle, bars 2 and 3 on it and
+-- bars 1 and 4 under it, each pair at its two ends, so the icons line up. It is given once to a
+-- character still on a built-in layout, with nothing to press. A layout you arranged is left alone.
+-- Moving a game bar from an addon breaks it in combat, so only the saved layout is changed: the game
+-- does the moving.
+local FOUR = { "MainActionBar", "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight" }
+local XP = "MainStatusTrackingBarContainer"
+-- { frame, point, relative point, x, y, what it hangs from (the screen if nothing) }
+local PLACES = {
+    { XP, "BOTTOM", "BOTTOM", 0, 50.4 },
+    { "MainActionBar", "TOPLEFT", "BOTTOMLEFT", 0, -4, XP },
+    { "MultiBarBottomLeft", "BOTTOMLEFT", "TOPLEFT", 0, 4, XP },
+    { "MultiBarBottomRight", "BOTTOMRIGHT", "TOPRIGHT", 0, 4, XP },
+    { "MultiBarRight", "TOPRIGHT", "BOTTOMRIGHT", 0, -4, XP },
+    { "StanceBar", "BOTTOMLEFT", "BOTTOM", -572, 122 },
+    { "PetActionBar", "BOTTOM", "BOTTOM", 0, 121.5 },
+    { "SwingTimerMainHandFrame", "BOTTOM", "BOTTOM", -105.5, 155 },
+    { "SwingTimerOffHandFrame", "BOTTOM", "BOTTOM", 110, 155 },
+    { "SwingTimerRangedFrame", "BOTTOM", "BOTTOM", -0.5, 173.4 },
+    { "PlayerCastingBarFrame", "BOTTOM", "BOTTOM", 0, 200 },
+}
+local END_CAPS = { EndCapLeft = -768, EndCapRight = 768 } -- the gryphons, along the bottom
+
+-- All layouts (the built-in ones first) and the one in use.
+local function editLayouts()
+    local info = C_EditMode.GetLayouts()
+    local layouts = EditModePresetLayoutManager:GetCopyOfPresetLayouts()
+    for _, saved in ipairs(info.layouts) do
+        layouts[#layouts + 1] = saved
+    end
+    return info, layouts, layouts[info.activeLayout]
+end
+
+local function actionBars(layout)
+    local bars = {}
+    for _, system in ipairs(layout.systems) do
+        if system.system == Enum.EditModeSystem.ActionBar then
+            bars[system.systemIndex] = system
+        end
+    end
+    return bars
+end
+
+local function setSetting(system, setting, value)
+    for _, entry in ipairs(system.settings) do
+        if entry.setting == setting then
+            entry.value = value
+            return
+        end
+    end
+    system.settings[#system.settings + 1] = { setting = setting, value = value }
+end
+
+-- Has someone placed all four bars in this layout?
+local function arranged(layout)
+    local bars = actionBars(layout)
+    for _, name in ipairs(FOUR) do
+        local system = bars[_G[name].systemIndex]
+        if not system or system.isInDefaultPosition then
+            return false
+        end
+    end
+    return true
+end
+
+local function placeIn(layout)
+    local function put(system, index, point, relativePoint, x, y, to)
+        for _, entry in ipairs(layout.systems) do
+            if entry.system == system and entry.systemIndex == index then
+                entry.anchorInfo = { point = point, relativeTo = to or "UIParent",
+                    relativePoint = relativePoint, offsetX = x, offsetY = y }
+                entry.isInDefaultPosition = false
+            end
+        end
+    end
+    for _, place in ipairs(PLACES) do
+        local frame = _G[place[1]]
+        if frame then
+            put(frame.system, frame.systemIndex, place[2], place[3], place[4], place[5], place[6])
+        end
+    end
+    for side, x in pairs(END_CAPS) do
+        put(Enum.EditModeSystem.MainActionBarEndCap, Enum.EditModeMainActionBarEndCapSystemIndices[side],
+            "BOTTOM", "BOTTOM", x, 0)
+    end
+    local four = actionBars(layout)[MultiBarRight.systemIndex]
+    if four then
+        setSetting(four, Enum.EditModeActionBarSetting.Orientation, Enum.ActionBarOrientation.Horizontal)
+        setSetting(four, Enum.EditModeActionBarSetting.NumRows, 1)
+    end
+end
+
+-- Puts a character on the arrangement. A layout someone arranged before is used as it is; failing
+-- that, one called Standard is made, from the built-in layout in use.
+local function useArrangement()
+    local info, layouts, active = editLayouts()
+    if not active or active.layoutType ~= Enum.EditModeLayoutType.Preset then
+        return -- your own layout
+    end
+    local presets, accounts, own = #layouts - #info.layouts, 0, nil
+    for i = presets + 1, #layouts do
+        if arranged(layouts[i]) then
+            return C_EditMode.SetActiveLayout(i)
+        end
+        if layouts[i].layoutName == "Standard" then
+            own = i
+        end
+        if layouts[i].layoutType == Enum.EditModeLayoutType.Account then
+            accounts = accounts + 1
+        end
+    end
+    local index, layout = own, own and layouts[own]
+    if not own then
+        index, layout = presets + accounts + 1, active -- a copy, so the built-in one stays as it was
+        layout.layoutName, layout.layoutType = "Standard", Enum.EditModeLayoutType.Account
+        table.insert(layouts, index, layout)
+    end
+    placeIn(layout)
+    info.layouts, info.activeLayout = layouts, index
+    C_EditMode.SaveLayouts(info)
+    if own then
+        C_EditMode.SetActiveLayout(index)
+    else
+        C_EditMode.OnLayoutAdded(index, true, false)
+    end
+end
+
+-- Bars 2 to 4 are off for a new character. The game shows them after the next reload.
+local function turnBarsOn()
+    local toggles = { GetActionBarToggles() }
+    if toggles[1] and toggles[2] and toggles[3] then
+        return
+    end
+    toggles[1], toggles[2], toggles[3] = true, true, true
+    SetActionBarToggles(unpack(toggles, 1, 7))
+    say("Bars 2 to 4 are turned on. Type /reload once to see them.")
+end
+
+-- Setup ---------------------------------------------------------------------
+
+-- Keys, controller, settings and where the bars go are all set without asking.
+local function setup()
+    if not built or InCombatLockdown() or not barsOn() then
+        return
+    end
+    local owner = bindingOwner()
+    local done = db.keysVersion and db.keysVersion[owner] == PRESET
+    if not done and not (db.keysOff and db.keysOff[owner]) then
+        setKeys(true)
+        updateMouseIcons()
+        updateWindowKeys()
+    end
+    if GetBindingAction("PADRSTICK") == OLD_FOOD then
+        SetBinding("PADRSTICK", PING)
+        SaveBindings(GetCurrentBindingSet())
+    end
+    -- Once per character. Never before the game has read your layouts: saving writes all of them, so
+    -- saving too early would lose yours.
+    local who = UnitName("player")
+    db.arranged = db.arranged or {}
+    local editor = EditModeManagerFrame
+    if not db.arranged[who] and editor and editor.layoutInfo and not editor:IsShown() then
+        db.arranged[who] = true -- before, not after: changing the layout brings us back here
+        turnBarsOn()
+        useArrangement()
+    end
+end
+
+-- Commands ------------------------------------------------------------------
+
+Standard.commands.keys = function(arg)
+    if not db then
+        return
+    end
+    if InCombatLockdown() then
+        say("Leave combat first.")
+    elseif arg == "undo" then
+        undoKeys()
+    elseif arg == "" then
+        setKeys()
+    else
+        say("/std keys  or  /std keys undo")
+    end
+    updateMouseIcons()
+    updateWindowKeys()
+    refreshSwitches()
+    updateOverlay() -- the covers on buttons 5-8 follow the keys
+end
+
+Standard.commands.bars = function(arg)
+    if not db then
+        return
+    end
+    if arg == "on" or arg == "off" then
+        db.bars = arg == "on"
+        apply()
+        say("Bar changes " .. arg .. (InCombatLockdown() and ", after combat." or "."))
+    else
+        say("/std bars on | off")
+    end
+end
+
+-- Events --------------------------------------------------------------------
+
+local elapsedSince = 0
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("MODIFIER_STATE_CHANGED")
+frame:RegisterEvent("UPDATE_BINDINGS")
+frame:RegisterEvent("PLAYER_TARGET_CHANGED")
+frame:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+frame:SetScript("OnEvent", function(_, event)
+    if event == "MODIFIER_STATE_CHANGED" then
+        updateOverlay()
+        return
+    elseif event == "UPDATE_BINDINGS" then
+        updateMouseIcons()
+        updateWindowKeys()
+        refreshSwitches()
+        return
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        refreshSwitches()
+        return
+    end
+    if event == "PLAYER_LOGIN" then
+        db = StandardDB -- Core.lua has set it up by now
+        db.ctrlFree, db.placed, db.aligned = nil, nil, nil -- settings of earlier versions
+    end
+    apply()
+    if event ~= "PLAYER_LOGIN" then
+        setup()
+    end
+end)
+-- Bars can be shown or hidden without any key being pressed, so look again a few times a second.
+frame:SetScript("OnUpdate", function(_, elapsed)
+    elapsedSince = elapsedSince + elapsed
+    if elapsedSince >= 0.2 then
+        elapsedSince = 0
+        if built and controllerInUse() ~= lastController then
+            apply() -- does nothing in combat, and is tried again on the next tick
+        end
+        refreshSwitches()
+        updateOverlay()
+        if built and barsOn() then
+            barArt(false)
+        end
+    end
+end)

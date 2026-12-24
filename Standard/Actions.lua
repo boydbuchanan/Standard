@@ -1,0 +1,681 @@
+-- Standard: getting our buttons onto the action bars.
+--   * Each one is a macro, so it goes on any action bar slot like a spell, and the keyboard and the
+--     controller work it the same way.
+--   * A window (the button on the minimap, or /std actions): the settings, then the consumables, the
+--     controller's actions and Bomb, then the game's menus and bags, then this class's menus. Its
+--     squares are the same grid as the menus (Window.lua). A menu with single buttons of its own is a
+--     row: the menu, then the buttons on a tray.
+--   * Once per character each one with a starting slot is put there (class actions, on the shoulders
+--     with a trigger; a single spell once it is learned). After that it is yours to move.
+--   * The consumables also come one to a button: a macro naming the best in the bags, so the bar
+--     shows that item's picture, cooldown and count. It is rewritten when the best one changes.
+
+local Standard = _G.Standard
+
+local ACCOUNT_MACROS = 120
+local ALL_MACROS = 138 -- the account's 120, then the character's 18
+-- Where something pushed off a slot may go, and what to call the place.
+local ROOM = {
+    { button = "MultiBarBottomLeftButton", last = 8, held = "Shift+" }, -- 9 and 10 are the shoulders'
+    { button = "MultiBarBottomRightButton", last = 8, held = "Alt+" },
+    { button = "MultiBarRightButton", last = 8, held = "Shift+Alt+" },
+    { button = "ActionButton", last = 4, held = "" },
+}
+local TABS = {
+    { title = "Settings", icon = "INV_Misc_Gear_01" },
+    { title = "Standard", icon = "INV_Sword_04" },
+    { title = "Menu", icon = "INV_Misc_Book_09" },
+    { title = "Class", icon = "INV_Misc_Book_11" }, -- only if this class has any
+}
+local BIG_STEP = 0.05
+local COLUMNS = 6 -- at least: the Consumables menu and its five single buttons make one row
+local MENU_CLICK = "/click StandardFoodButton"
+local QUESTION = "INV_Misc_QuestionMark" -- the game then shows the picture of what the macro names
+local LAYOUT = 2 -- raised when what starts on the shoulders changes
+
+local function say(text)
+    print("|cff33ccffStandard|r " .. text)
+end
+
+local function trim(text)
+    return (text:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- A menu of ours is clicked by name.
+local function ourMenus()
+    for _, menu in ipairs(Standard.menus) do
+        menu.id, menu.body = menu.name, "/click " .. menu.name
+    end
+    return Standard.menus
+end
+
+local function macroFor(item)
+    local body = trim(item.body)
+    for i = 1, ALL_MACROS do
+        local _, _, found = GetMacroInfo(i)
+        if found and trim(found) == body then
+            return i
+        end
+    end
+end
+
+-- A single consumable's macro, whichever item it names now.
+local function useMacro(item)
+    for i = 1, ALL_MACROS do
+        local name, _, body = GetMacroInfo(i)
+        if name == item.macro and body and body:find("^#showtooltip") then
+            return i
+        end
+    end
+end
+
+-- What that macro says for the best item, and its picture. A bandage goes on a friendly target,
+-- else on you.
+local function useBody(item, id)
+    if not id then
+        return "#showtooltip", item.icon
+    end
+    local on = item.use == "bandages" and "[@target,help,nodead][@player] " or ""
+    local weapon = item.hand and "\n/use " .. item.hand or "" -- a poison goes on a weapon
+    return ("#showtooltip item:%d\n/use %sitem:%d%s"):format(id, on, id, weapon), QUESTION
+end
+
+-- What a macro made by an earlier version should be now: its name and body, or nothing.
+local function successor(name, body)
+    if body == "/click StandardUseButton" or (body == MENU_CLICK and name == "Food") then
+        return "Consumables", MENU_CLICK -- the food and consumables menus became one
+    elseif body == "/click StandardTotemButton" then
+        return "Earth totems", "/click StandardEarthButton" -- each element has its own shoulder now
+    elseif body == "/click StandardBuffButton" and name == "Shaman buffs" then
+        return "Weapon buffs", body
+    elseif body == "/click StandardPoisonButton" then
+        return "MH Poisons", "/click StandardMHPoisonButton" -- each hand has its own shoulder now
+    end
+end
+
+local function retire()
+    for i = 1, ALL_MACROS do
+        local name, _, body = GetMacroInfo(i)
+        local newName, newBody = successor(name, body and trim(body))
+        if newName then
+            EditMacro(i, newName, nil, newBody)
+            return retire() -- macros are kept in name order, so look again
+        end
+    end
+end
+
+-- With none of a kind left, the macro keeps naming the last one, which the bar greys out.
+local function updateUses()
+    if InCombatLockdown() then
+        return -- macros cannot change in a fight
+    end
+    retire()
+    local best = Standard.BestItems()
+    local items = { Standard.bomb }
+    for _, list in ipairs({ Standard.consumables, Standard.poisons }) do
+        for _, item in ipairs(list) do
+            items[#items + 1] = item
+        end
+    end
+    for _, item in ipairs(items) do
+        local index, id = useMacro(item), best[item.use]
+        if index and id then
+            local body, icon = useBody(item, id)
+            local _, _, old = GetMacroInfo(index)
+            if trim(old) ~= body then
+                EditMacro(index, item.macro, icon, body)
+            end
+        end
+    end
+end
+
+-- The item's macro, made if it is not there. Nil in combat or with no room for one.
+local function ensureMacro(item)
+    local find = item.use and useMacro or macroFor
+    local index = find(item)
+    if index or InCombatLockdown() or GetNumMacros() >= ACCOUNT_MACROS then
+        return index
+    end
+    local body, icon = item.body, item.icon
+    if item.use then
+        body, icon = useBody(item, Standard.BestItems()[item.use])
+    end
+    CreateMacro(item.macro, icon, body, false)
+    return find(item)
+end
+
+local function actionSlot(name)
+    local button = _G[name]
+    return button and button.action
+end
+
+local function freeSlot()
+    for _, bar in ipairs(ROOM) do
+        for n = 1, bar.last do
+            local slot = actionSlot(bar.button .. n)
+            if slot and not C_ActionBar.HasAction(slot) then
+                return slot, bar.held .. n
+            end
+        end
+    end
+end
+
+-- The one of our buttons for a game menu that this macro is, if any. Those are on Start as well, so
+-- one in the way can come off the bar instead of crowding another.
+local function shortcutIn(index)
+    local _, _, body = GetMacroInfo(index)
+    for _, item in ipairs(Standard.shortcuts) do
+        if body and trim(body) == item.body then
+            return item
+        end
+    end
+end
+
+-- Whether a macro is one an earlier layout put on a shoulder: a class menu, or one of the game's
+-- menus that had a starting slot.
+local function startedThere(body)
+    local name = body:match("^/click (Standard%a+)$")
+    if name then
+        return name ~= "StandardFoodButton" and name ~= "StandardStartButton"
+    end
+    for _, item in ipairs(Standard.shortcuts) do
+        if item.wasOnShoulder and body == item.body then
+            return true
+        end
+    end
+    return false
+end
+
+-- Takes those off the shoulders, so that today's layout can go on. Anything else stays. True if
+-- something came off.
+local function clearShoulders()
+    local cleared = false
+    for _, spot in ipairs(Standard.SPOTS) do
+        local slot = actionSlot(spot[1])
+        if slot and C_ActionBar.HasAction(slot) then
+            PickupAction(slot)
+            local kind, id = GetCursorInfo()
+            local body = kind == "macro" and select(3, GetMacroInfo(id))
+            if body and startedThere(trim(body)) then
+                ClearCursor()
+                cleared = true
+            else
+                PlaceAction(slot)
+            end
+        end
+    end
+    return cleared
+end
+
+-- Puts the item on its slot. False if it could not be done now.
+local function place(item)
+    local slot = actionSlot(item.slot)
+    local index = slot and ensureMacro(item)
+    if not index then
+        return false
+    end
+    local note = ""
+    if C_ActionBar.GetActionText(slot) ~= item.macro then
+        PickupMacro(index)
+        PlaceAction(slot) -- what was there, if anything, is now on the cursor
+        local kind, id = GetCursorInfo()
+        if kind == "macro" and id == index then
+            ClearCursor() -- it did not go on
+            return false
+        elseif kind then
+            local shortcut = kind == "macro" and shortcutIn(id)
+            local free, where
+            if not shortcut then
+                free, where = freeSlot()
+            end
+            if shortcut then
+                note = " " .. shortcut.title .. " came off it, and is still on Start."
+            elseif free then
+                PlaceAction(free)
+                note = " What was there is now on " .. where .. "."
+            else
+                note = " What was there is off the bar; it is still in your spellbook or bags."
+            end
+            ClearCursor()
+        end
+    end
+    say(item.title .. " is on " .. item.where .. "." .. note)
+    return true
+end
+
+-- Bar 1's 9 and 10 target now, and what was on them would be hidden underneath: moved, once.
+local function clearTargets()
+    for n = 9, 10 do
+        local slot = actionSlot("ActionButton" .. n)
+        if slot and C_ActionBar.HasAction(slot) then
+            local free, where = freeSlot()
+            if free then
+                PickupAction(slot)
+                PlaceAction(free)
+                ClearCursor()
+                say((n == 9 and "9" or "0") .. " targets now. What was there is on " .. where .. ".")
+            end
+        end
+    end
+end
+
+-- Buttons 11 and 12 of bars 3 and 4 open windows, and what was on them would be hidden underneath:
+-- moved, once.
+local function clearWindowButtons()
+    for _, bar in ipairs({ { "MultiBarBottomRightButton", "Alt+" }, { "MultiBarRightButton", "Shift+Alt+" } }) do
+        for n, key in pairs({ [11] = "-", [12] = "=" }) do
+            local slot = actionSlot(bar[1] .. n)
+            if slot and C_ActionBar.HasAction(slot) then
+                local free, where = freeSlot()
+                if free then
+                    PickupAction(slot)
+                    PlaceAction(free)
+                    ClearCursor()
+                    say(bar[2] .. key .. " opens a window now. What was there is on " .. where .. ".")
+                end
+            end
+        end
+    end
+end
+
+local function placeDefaults()
+    local db = StandardDB
+    if not db or db.bars == false or not Standard.menus[1] or InCombatLockdown() or GetCursorInfo() then
+        return -- tried again after the next fight or loading screen
+    end
+    local who = UnitName("player")
+    db.shortcuts = db.shortcuts or {}
+    db.shortcuts[who] = db.shortcuts[who] or {}
+    local done = db.shortcuts[who]
+    local items = {}
+    for _, list in ipairs({ ourMenus(), Standard.singles }) do
+        for _, item in ipairs(list) do
+            if item.slot then
+                items[#items + 1] = item
+            end
+        end
+    end
+    db.layout = db.layout or {}
+    if db.layout[who] ~= LAYOUT then
+        if clearShoulders() then
+            say("The shoulder buttons are for class actions now. The game's menus are on Start.")
+        end
+        for _, item in ipairs(items) do
+            done[item.id] = nil
+        end
+        db.layout[who] = LAYOUT
+    end
+    db.targets = db.targets or {}
+    -- Only once the keys do target: with your own keys back, nothing is hidden.
+    if not db.targets[who] and GetBindingAction("9") == "TARGETNEARESTFRIEND" then
+        clearTargets()
+        db.targets[who] = true
+    end
+    db.windowButtons = db.windowButtons or {}
+    if not db.windowButtons[who] and GetBindingAction("ALT-=") == "TOGGLESPELLBOOK" then
+        clearWindowButtons()
+        db.windowButtons[who] = true
+    end
+    for _, item in ipairs(items) do
+        if not done[item.id] and Standard.Knows(item.needs) and place(item) then
+            done[item.id] = true
+        end
+    end
+end
+
+-- The window ----------------------------------------------------------------
+
+local window
+
+local function pickUp(item)
+    if InCombatLockdown() then
+        say("Leave combat first.")
+        return
+    end
+    if item.spell then
+        C_Spell.PickupSpell(item.spell) -- a spell goes on a bar as it is
+        return
+    end
+    local index = ensureMacro(item)
+    if index then
+        PickupMacro(index)
+    else
+        say("No room for another macro. Delete one in the game's macro window.")
+    end
+end
+
+local function tooltipFor(button)
+    local item = button.item
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    if item.spell then
+        GameTooltip:SetSpellByID(item.spell)
+    else
+        GameTooltip:SetText(item.title)
+        if item.where then
+            GameTooltip:AddLine((item.slot and "Starts on " or "Already on ") .. item.where, 1, 1, 1)
+        end
+        if item.use then
+            GameTooltip:AddLine("Uses the best one in your bags", 1, 1, 1)
+        end
+    end
+    GameTooltip:Show()
+end
+
+-- One thing to drag. What it holds is button.item, set by dress.
+local function newSquare(sheet)
+    local button = CreateFrame("Button", nil, sheet)
+    Standard.GridSquare(button)
+    local glow = Standard.Glow(button)
+    glow:Hide()
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnDragStart", function(self) pickUp(self.item) end)
+    button:SetScript("OnClick", function(self) pickUp(self.item) end)
+    button:SetScript("OnEnter", function(self)
+        tooltipFor(self)
+        glow:Show()
+    end)
+    button:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        glow:Hide()
+    end)
+    return button
+end
+
+local function dress(button, item)
+    button.item = item
+    if item.art then
+        Standard.DrawArt(button.icon, item.art)
+    else
+        button.icon:SetTexture(item.texture or "Interface\\Icons\\" .. item.icon)
+    end
+    button.name:SetText(item.title)
+end
+
+-- The dark strip behind the single buttons of a row, and the arrow from their menu.
+local function newTray(sheet)
+    local tray = { back = sheet:CreateTexture(nil, "BACKGROUND", nil, -8),
+        arrow = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") }
+    tray.back:SetColorTexture(0, 0, 0, 0.5)
+    tray.arrow:SetText(">")
+    return tray
+end
+
+local function placeTray(sheet, tray, line, count, led)
+    local GRID = Standard.GRID
+    local x, y = GRID.side + GRID.pitchX, GRID.top + line * GRID.pitchY
+    tray.back:ClearAllPoints()
+    tray.back:SetPoint("TOPLEFT", sheet, "TOPLEFT", x - 8, -(y - 6))
+    tray.back:SetSize(math.max(0, count - 1) * GRID.pitchX + GRID.cell + 16, GRID.cell + GRID.name + 8)
+    tray.back:SetShown(count > 0)
+    tray.arrow:ClearAllPoints()
+    tray.arrow:SetPoint("CENTER", sheet, "TOPLEFT", GRID.side + (GRID.cell + GRID.pitchX) / 2 - 4,
+        -(y + GRID.cell / 2))
+    tray.arrow:SetShown(led and count > 0)
+end
+
+-- How wide a set of rows has to be.
+local function columnsFor(rows)
+    local columns = COLUMNS
+    for _, row in ipairs(rows) do
+        if row.lead or row.tray then
+            columns = math.max(columns, #row.items + 1)
+        end
+    end
+    return columns
+end
+
+-- Puts rows on a sheet and returns how many lines they took. A row with a lead (or marked tray) is
+-- that menu and its single buttons; any other wraps. Squares are used again the next time.
+local function layout(sheet, rows, columns)
+    sheet.squares, sheet.trays = sheet.squares or {}, sheet.trays or {}
+    local used, trayed, line = 0, 0, 0
+    local function put(item, column, at)
+        used = used + 1
+        local button = sheet.squares[used] or newSquare(sheet)
+        sheet.squares[used] = button
+        dress(button, item)
+        Standard.GridPlace(button, sheet, column, at)
+        button:Show()
+    end
+    for _, row in ipairs(rows) do
+        if row.lead or row.tray then
+            trayed = trayed + 1
+            sheet.trays[trayed] = sheet.trays[trayed] or newTray(sheet)
+            placeTray(sheet, sheet.trays[trayed], line, #row.items, row.lead ~= nil)
+            if row.lead then
+                put(row.lead, 0, line)
+            end
+            for i, item in ipairs(row.items) do
+                put(item, i, line)
+            end
+            line = line + 1
+        else
+            for n, item in ipairs(row.items) do
+                put(item, (n - 1) % columns, line + math.floor((n - 1) / columns))
+            end
+            line = line + math.ceil(#row.items / columns)
+        end
+    end
+    for i = used + 1, #sheet.squares do
+        sheet.squares[i]:Hide()
+    end
+    for i = trayed + 1, #sheet.trays do
+        sheet.trays[i].back:Hide()
+        sheet.trays[i].arrow:Hide()
+    end
+    return line
+end
+
+-- The settings tab: what /std does, as buttons.
+local function settings(sheet)
+    local function label(text, x, y, font)
+        local line = sheet:CreateFontString(nil, "OVERLAY", font or "GameFontNormal")
+        line:SetPoint("TOPLEFT", sheet, "TOPLEFT", x, -y)
+        line:SetText(text)
+        return line
+    end
+    local TOP = Standard.GRID.top
+    local refresh
+    local function button(text, x, y, width, onClick)
+        local made = CreateFrame("Button", nil, sheet, "UIPanelButtonTemplate")
+        made:SetSize(width, 24)
+        made:SetPoint("TOPLEFT", sheet, "TOPLEFT", x, -y)
+        made:SetText(text)
+        made:SetScript("OnClick", function()
+            onClick()
+            refresh()
+        end)
+        return made
+    end
+    local function resize(step)
+        local size = math.floor((Standard.GetBigSize() + step) / BIG_STEP + 0.5) * BIG_STEP
+        Standard.SetBigSize(size) -- refused outside the range Core.lua allows
+    end
+
+    label("Interface size", 20, TOP)
+    local compact = button("Compact", 20, TOP + 18, 90, function() Standard.SetMode("compact") end)
+    local big = button("Big", 114, TOP + 18, 90, function() Standard.SetMode("big") end)
+    button("-", 212, TOP + 18, 28, function() resize(-BIG_STEP) end)
+    local size = label("", 248, TOP + 24, "GameFontHighlight")
+    button("+", 288, TOP + 18, 28, function() resize(BIG_STEP) end)
+
+    label("Action bars", 20, TOP + 56)
+    local bars = CreateFrame("CheckButton", nil, sheet, "UICheckButtonTemplate")
+    bars:SetPoint("TOPLEFT", sheet, "TOPLEFT", 16, -(TOP + 72))
+    bars:SetScript("OnClick", function(self)
+        Standard.commands.bars(self:GetChecked() and "on" or "off")
+        refresh()
+    end)
+    label("Use Standard's bars and buttons", 52, TOP + 82, "GameFontHighlight")
+
+    label("Keys and controller", 20, TOP + 116)
+    button("Set up our keys", 20, TOP + 134, 140, function() Standard.commands.keys("") end)
+    button("Put mine back", 168, TOP + 134, 140, function() Standard.commands.keys("undo") end)
+
+    function refresh()
+        compact:SetEnabled(Standard.IsBig())
+        big:SetEnabled(not Standard.IsBig())
+        size:SetText(string.format("%.2f", Standard.GetBigSize()))
+        bars:SetChecked(StandardDB.bars ~= false)
+    end
+    sheet:SetScript("OnShow", refresh)
+    refresh()
+end
+
+-- What is on each tab that has squares.
+local function contents()
+    local ours = ourMenus()
+    local row, menus, actions = { items = {} }, {}, {}
+    for _, menu in ipairs(ours) do
+        if menu.group == "row" then
+            row.lead = menu
+        elseif menu.group == "menus" then
+            menus[#menus + 1] = menu
+        end
+    end
+    for _, item in ipairs(Standard.consumables) do
+        row.items[#row.items + 1] = item
+    end
+    for _, item in ipairs(Standard.playButtons) do
+        actions[#actions + 1] = item
+    end
+    actions[#actions + 1] = Standard.bomb
+    for _, item in ipairs(Standard.shortcuts) do
+        menus[#menus + 1] = item
+    end
+    return { false, { row, { items = actions } }, { { items = menus } }, Standard.ClassRows() }
+end
+
+local function buildWindow()
+    window = CreateFrame("Frame", "StandardActionsWindow", UIParent)
+    window:SetFrameStrata("DIALOG")
+    -- Held by the corner the tabs are on, so they stay put as the width changes from tab to tab.
+    window:SetPoint("TOPRIGHT", UIParent, "CENTER", 250, 290)
+    window:EnableMouse(true)
+    Standard.Window(window, "Standard", "INV_Misc_Note_01")
+    local close = CreateFrame("Button", nil, window)
+    Standard.CloseButton(close, window)
+    window.CloseButton = close -- the Cancel icon presses it (Focus.lua)
+    close:SetScript("OnClick", function() window:Hide() end)
+
+    local sheets, sizes, showing = {}, {}, 1
+    local function turn(n)
+        showing = n
+        for i, sheet in ipairs(sheets) do
+            sheet:SetShown(i == n)
+        end
+        window:SetSize(unpack(sizes[n]))
+    end
+    local count = Standard.ClassRows()[1] and #TABS or #TABS - 1
+    for t = 1, count do
+        local about = TABS[t]
+        local sheet = CreateFrame("Frame", nil, window)
+        sheet:SetAllPoints()
+        sheet:SetFrameLevel(window:GetFrameLevel() + 5)
+        sheets[t] = sheet
+        Standard.Heading(sheet, window, about.title)
+        if t == 1 then
+            settings(sheet)
+        else
+            Standard.Hint(sheet, window, "Drag an icon onto any action bar slot.")
+        end
+        local tab = CreateFrame("Button", "StandardActionsTab" .. t, window)
+        tab:SetFrameLevel(window:GetFrameLevel() + 3)
+        Standard.SideTab(tab, window, t, about.icon, about.title)
+        tab:SetScript("OnClick", function() turn(t) end)
+        Standard.TabSelected(sheet, tab)
+    end
+
+    -- Each time it opens: a spell learned since the last time gets its square.
+    local function refresh()
+        local rows = contents()
+        for t = 1, count do
+            local columns, lines = COLUMNS, 3 -- what the settings need
+            if t > 1 then
+                columns = columnsFor(rows[t])
+                lines = math.max(lines, layout(sheets[t], rows[t], columns))
+            end
+            sizes[t] = { Standard.GridSize(columns, lines, 1) }
+        end
+        turn(showing)
+    end
+
+    window:Hide()
+    window:HookScript("OnShow", refresh)
+    Standard.OneAtATime(window, function() window:Hide() end)
+    tinsert(UISpecialFrames, "StandardActionsWindow") -- Escape closes it
+end
+
+function Standard.ToggleActions()
+    if not Standard.menus[1] then
+        return
+    end
+    -- Nothing in it can be done in a fight, and our grids could not be closed to make way.
+    if InCombatLockdown() and not (window and window:IsShown()) then
+        say("Leave combat first.")
+        return
+    end
+    if not window then
+        buildWindow()
+    end
+    window:SetShown(not window:IsShown())
+end
+
+Standard.commands.actions = Standard.ToggleActions
+
+-- The way in: a button on the edge of the minimap.
+local function minimapButton()
+    local button = CreateFrame("Button", "StandardMinimapButton", Minimap)
+    button:SetSize(32, 32)
+    button:SetFrameStrata("MEDIUM")
+    button:SetFrameLevel(Minimap:GetFrameLevel() + 10)
+    local angle, radius = math.rad(225), Minimap:GetWidth() / 2 + 8 -- bottom left
+    button:SetPoint("CENTER", Minimap, "CENTER", radius * math.cos(angle), radius * math.sin(angle))
+    local icon = button:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Note_01")
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", 6, -5)
+    local ring = button:CreateTexture(nil, "OVERLAY")
+    ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    ring:SetSize(53, 53)
+    ring:SetPoint("TOPLEFT")
+    button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+    button:SetScript("OnClick", Standard.ToggleActions)
+    button:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+        GameTooltip:SetText("Standard: settings and actions")
+        GameTooltip:Show()
+    end)
+    button:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+    end)
+end
+minimapButton()
+
+-- Events --------------------------------------------------------------------
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:RegisterEvent("PLAYER_REGEN_DISABLED")
+frame:RegisterEvent("SPELLS_CHANGED") -- a stance or form just learned goes on its shoulder
+local BAGS_CHANGED = { BAG_UPDATE_DELAYED = true, GET_ITEM_INFO_RECEIVED = true, PLAYER_LEVEL_UP = true,
+    SKILL_LINES_CHANGED = true }
+for event in pairs(BAGS_CHANGED) do
+    frame:RegisterEvent(event)
+end
+frame:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        if window then
+            window:Hide()
+        end
+        return
+    end
+    if event ~= "SPELLS_CHANGED" then
+        updateUses()
+    end
+    if not BAGS_CHANGED[event] then
+        -- A moment later, so the menus exist and the action bars are filled in.
+        C_Timer.After(1, placeDefaults)
+    end
+end)

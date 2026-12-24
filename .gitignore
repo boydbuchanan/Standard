@@ -1,0 +1,4 @@
+# Tools and pictures that can be got or rebuilt again
+tools/luacheck/
+__pycache__/
+RoadEditor/maps/
