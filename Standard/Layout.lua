@@ -1,11 +1,11 @@
--- Standard: the screen layouts everyone gets, one for Action Pads and one for Action Bars.
+-- Standard: the screen layouts everyone gets: Action Pads, Action Bars, and Action Bars in Active.
 -- Arranged by hand in Edit Mode, then tidied: player and target level, the class bars in one spot, the
 -- gryphons in the corners. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
-local NAMES = { bars = "Standard", pads = "Standard Pads" }
+local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
 local VERSION = 3 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
@@ -93,6 +93,14 @@ local KINDS = {
         { 29, 3, "BOTTOM", "BOTTOM", 0, 390, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
     },
 }
+-- Active rows: only one is seen, drawn on bar 1. So the XP bar is at the very bottom and bar 1 over
+-- it. The others are out of the way up the middle, where Edit Mode can still get at them.
+local MOVED = { ["0:1"] = 32, ["0:2"] = 200, ["0:3"] = 247, ["0:4"] = 294, ["15:1"] = 8 }
+KINDS.active = {}
+for i, row in ipairs(KINDS.bars) do
+    local y = MOVED[row[1] .. ":" .. (row[2] or "")]
+    KINDS.active[i] = y and { row[1], row[2], "BOTTOM", "BOTTOM", 0, y, set = row.set } or row
+end
 Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = KINDS, NAMES, VERSION
 for _, rows in pairs(KINDS) do
     for _, row in ipairs(COMMON) do
@@ -130,7 +138,7 @@ local function write(layout, rows)
     end
 end
 
--- Puts this character on the layout for "pads" or "bars": the saved one of that name, made if there
+-- Puts this character on the layout for "pads", "bars" or "active": the saved one of that name, made if there
 -- is none. It is written the first time (for each VERSION) and after that only chosen, so what you move
 -- stays. A layout of your own under another name is left alone. reset: asked for by name, so ours is
 -- chosen whatever is in use, and written again. True if it is in use.
@@ -146,7 +154,10 @@ function Standard.UseLayout(kind, reset)
     if not active then
         return false
     end
-    local ours = active.layoutName == NAMES.pads or active.layoutName == NAMES.bars
+    local ours = false
+    for _, own in pairs(NAMES) do
+        ours = ours or active.layoutName == own
+    end
     if not (reset or ours or active.layoutType == Enum.EditModeLayoutType.Preset) then
         say("Your own screen layout is kept. /std layout changes to ours.")
         return false

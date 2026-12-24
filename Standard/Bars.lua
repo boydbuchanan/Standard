@@ -359,8 +359,20 @@ function Standard.PlaceGameMenuButton(slot)
     end
 end
 
+-- While Edit Mode is open the buttons are back in the game's own places: moving a bar with them
+-- rearranged gets errors from the game.
+local function editing()
+    return EditModeManagerFrame and EditModeManagerFrame:IsShown()
+end
+
 local function viewShown()
-    return placing and "all" or Standard.GetView()
+    return (placing or editing()) and "all" or Standard.GetView()
+end
+
+-- Action Bars in Active has a screen layout of its own: one row, over the XP bar.
+local function layoutKey()
+    local kind = Standard.GetKind()
+    return kind == "bars" and Standard.GetView() == "active" and "active" or kind
 end
 
 local function updateOverlay()
@@ -422,7 +434,8 @@ local function updateOverlay()
             end
         end
         if backdrops[layer] then
-            backdrops[layer]:SetShown(kind == "pads" and view == "all" and layer == active and here)
+            backdrops[layer]:SetShown(kind == "pads" and view == "all" and layer == active and here
+                and not editing())
         end
         local tag = tags[layer]
         if tag then
@@ -805,7 +818,7 @@ local function apply()
     setGameBar(BagsBar, not on)
     barArt(not on)
     local kind = Standard.GetKind()
-    Standard.Clusters.Apply(on, viewShown(), kind)
+    Standard.Clusters.Apply(on and not editing(), viewShown(), kind)
     for layer in ipairs(LAYERS) do
         for n, outline in pairs(outlines[layer]) do
             sizeBadge(outline.icon, n, kind)
@@ -1065,8 +1078,8 @@ local function setup()
     end
     -- Once per character for each version of the layout. Never before the game has read your layouts:
     -- saving writes all of them, so saving too early would lose yours.
-    -- Also when Action Pads or Action Bars is chosen: each has its own layout.
-    local who, kind = UnitName("player"), Standard.GetKind()
+    -- Also when another of our layouts is wanted: Pads, Bars or Bars in Active.
+    local who, kind = UnitName("player"), layoutKey()
     db.arranged = db.arranged or {}
     local editor = EditModeManagerFrame
     local wanted = Standard.LAYOUT_VERSION .. " " .. kind
@@ -1119,7 +1132,7 @@ Standard.commands.layout = function()
         say("Leave combat first.")
     elseif db then
         turnBarsOn()
-        Standard.UseLayout(Standard.GetKind(), true) -- asked for: ours, as it was first
+        Standard.UseLayout(layoutKey(), true) -- asked for: ours, as it was first
     end
 end
 
@@ -1154,6 +1167,10 @@ frame:SetScript("OnEvent", function(_, event)
         return
     end
     if event == "PLAYER_LOGIN" then
+        if EditModeManagerFrame and EditModeManagerFrame.HookScript then
+            EditModeManagerFrame:HookScript("OnShow", apply)
+            EditModeManagerFrame:HookScript("OnHide", apply)
+        end
         db = StandardDB -- Core.lua has set it up by now
         db.ctrlFree, db.placed, db.aligned = nil, nil, nil -- settings of earlier versions
     end

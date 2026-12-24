@@ -2,8 +2,7 @@
 --   * Action Pads: each bar drawn as a controller: a D-pad cross, the four face buttons, the shoulders
 --     above and Select and Start below. Each pad sits on the middle of its bar.
 --   * Action Bars: the game's own rows and square buttons.
---   * All: the four at once. Active: only the one being held, pads in bar 4's spot and bars in the
---     middle, between bars 1 and 4.
+--   * All: the four at once. Active: only the one being held, pads in bar 4's spot and bars in bar 1's.
 --   * They are still the game's own buttons, so casting, cooldowns and keys work as ever, and moving a
 --     bar in Edit Mode moves what is drawn on it.
 --   * Triggers change in a fight, when addons may not move buttons, so a secure snippet does it.
@@ -195,7 +194,7 @@ local ARRANGE = [[
         if pads then
             spot = self:GetFrameRef("spot" .. (active and %d or layer))
         elseif active then
-            spot = self:GetFrameRef("middle")
+            spot = self:GetFrameRef("spot1")
         end
         for n = 1, %d do
             local button = self:GetFrameRef("b" .. layer .. "-" .. n)
@@ -250,12 +249,6 @@ function Clusters.Build(layers)
             end
         end
     end
-    -- Halfway between the left end of bar 1 and the right end of bar 4: where the Active bar goes.
-    local middle = newSpot("StandardClusterMiddle")
-    middle:SetPoint("LEFT", _G[layers[1].bar], "LEFT")
-    middle:SetPoint("RIGHT", _G[layers[BARS].bar], "RIGHT")
-    SecureHandlerSetFrameRef(handler, "middle", middle)
-
     handler:SetAttribute("arrange", ARRANGE:format(table.concat(X, ","), table.concat(Y, ","),
         table.concat(ROW, ","), BARS, tostring(SHRUNK), BARS, SIZE, HIGH, LOW, CLICK))
     handler:SetAttribute("_onstate-layer", "self:RunAttribute('arrange')")

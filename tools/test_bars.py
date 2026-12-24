@@ -285,7 +285,9 @@ Enum = { SoftTargetEnableFlags = { Gamepad = 1, Any = 3 }, InputDeviceInterfaceT
          EditModeActionBarSetting = { Orientation = 0, NumRows = 1, IconSize = 3, IconPadding = 4 },
          ActionBarOrientation = { Horizontal = 0, Vertical = 1 } }
 style = 0
-EditModeManagerFrame = { layoutInfo = {}, IsShown = function() return false end }
+editorOpen, editorHooks = false, {}
+EditModeManagerFrame = { layoutInfo = {}, IsShown = function() return editorOpen end,
+                         HookScript = function(_, name, fn) editorHooks[name] = fn end }
 C_InputInterfaceStyle = { GetCurrentStyle = function() return style end }
 
 -- Edit Mode: two built-in layouts, then the saved ones. The player starts on a built-in one.
@@ -950,16 +952,33 @@ slash("active")
 fire("MODIFIER_STATE_CHANGED")
 
 
-def middle(name, n):
+def on_bar_1(name, n):
     spot = placed(name)
-    return (spot is not None and spot[0].name == "StandardClusterMiddle" and spot[1:] == ((n - 6.5) * 47, 0))
+    return (spot is not None and spot[0].name == "StandardClusterSpot1" and spot[1:] == ((n - 6.5) * 47, 0))
 
 
-check("Active bars: one row in the middle, whichever is held",
-      all(middle(p + str(n), n) for p in PREFIXES for n in range(1, 13))
+check("Active bars: one row on bar 1, whichever is held",
+      all(on_bar_1(p + str(n), n) for p in PREFIXES for n in range(1, 13))
       and (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (1, 0)
       and g.ActionButton1.level > 50
       and sorted(n for n, f in labels(g).items() if f.shown) == bar("ActionButton"))
+active = [s for s in g.stored.values() if s.layoutName == "Standard Active"]
+moved = anchors(active[0]) if active else {}
+check("with a layout of its own, chosen: the XP bar at the very bottom and bar 1 over it",
+      len(active) == 1 and g.stored[g.activeLayout - 2].layoutName == "Standard Active"
+      and moved[(0, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 32)
+      and moved[(15, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 8))
+
+g.editorOpen = True
+g.editorHooks["OnShow"](g.EditModeManagerFrame)
+check("in Edit Mode the buttons are back in the game's places, all four bars there to move",
+      all(in_place(p + str(n)) and g[p + str(n)].alpha == 1 for p in PREFIXES for n in range(1, 13)))
+g.editorOpen = False
+g.editorHooks["OnHide"](g.EditModeManagerFrame)
+check("and rearranged again when it closes",
+      all(on_bar_1(p + str(n), n) for p in PREFIXES for n in range(1, 13)) and g.ActionButton1.alpha == 1
+      and g.MultiBarBottomLeftButton1.alpha == 0)
+
 hold(2, shift=True)
 check("a trigger swaps which row is seen",
       (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (0, 1)
