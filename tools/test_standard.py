@@ -109,6 +109,11 @@ check("Small is Compact and All", (std.GetMode(), std.GetView()) == ("compact", 
 slash("active")
 check("All and Active by themselves", std.GetView() == "active" and std.GetMode() == "compact")
 slash("all")
+check("drawn as Pads to start with", std.GetKind() == "pads")
+check("Pads or Bars can be chosen, and nothing else",
+      std.SetKind("bars") and std.GetKind() == "bars" and std.SetKind("rings") is False and std.GetKind() == "bars")
+slash("pads")
+check("/std pads goes back", std.GetKind() == "pads")
 
 slash("big")
 slash("size 110")

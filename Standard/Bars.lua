@@ -1,6 +1,6 @@
 -- Standard: the action bars, the same for keyboard and controller.
 --   * Sets itself up: key bindings, controller bindings, game settings and the screen layout.
---   * Each bar is drawn as a controller (Clusters.lua); the screen layout is in Layout.lua.
+--   * Each bar is drawn as a controller or as a row (Clusters.lua); the screen layouts are in Layout.lua.
 --   * The game's menu bar and bags bar are put away: Select opens the bags, Start the menus.
 --   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
 --   * Fixed buttons: the controller's four actions and the two targets on the main bar; bags, menus,
@@ -21,11 +21,12 @@ local KEYS = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=" }
 local BAR_SIZE = #KEYS
 
 -- Order: nothing held, left trigger (Shift), right trigger (Alt), both (Shift+Alt).
--- triggers: the controller pictures shown under the cluster (numbers in ICONS), with the key's name.
+-- triggers: the controller pictures shown by the bar (numbers in ICONS), with the key's name.
+-- left: as a row, the bar is on the left of the screen, so those go on its left. Never between two bars.
 local LAYERS = {
     { bar = "MainActionBar", button = "ActionButton", command = "ACTIONBUTTON", mods = { "" } },
     { bar = "MultiBarBottomLeft", button = "MultiBarBottomLeftButton", command = "MULTIACTIONBAR1BUTTON",
-      mods = { "SHIFT-" }, triggers = { 13 }, tag = "Shift" },
+      mods = { "SHIFT-" }, triggers = { 13 }, tag = "Shift", left = true },
     { bar = "MultiBarBottomRight", button = "MultiBarBottomRightButton", command = "MULTIACTIONBAR2BUTTON",
       mods = { "ALT-" }, triggers = { 14 }, tag = "Alt" },
     { bar = "MultiBarRight", button = "MultiBarRightButton", command = "MULTIACTIONBAR3BUTTON",
@@ -176,8 +177,8 @@ local outlines = {}     -- outlines[layer][n] = our glow around that action butt
 local covers = {}       -- covers[layer][n] = our picture of a fixed action, over that button
 local clicks = {}       -- clicks[layer][n] = the secure button on top of it that takes the mouse
 local labels = {}       -- labels[layer][n] = our key label on that button
-local tags = {}         -- tags[layer] = the trigger pictures and key name under that cluster
-local backdrops = {}    -- backdrops[layer] = the dark behind it while held
+local tags = {}         -- tags[layer] = the trigger pictures and key name by that bar
+local backdrops = {}    -- backdrops[layer] = the dark behind that pad while held
 local mouseWas = {}     -- what the game's frames had before we made them unclickable
 local hidden = {}       -- the game bars we are currently hiding
 local lastController    -- controller mode as of the last apply()
@@ -362,7 +363,7 @@ local function updateOverlay()
         return
     end
     local on = barsOn()
-    local held, view = activeLayer(), Standard.GetView()
+    local held, view, kind = activeLayer(), Standard.GetView(), Standard.GetKind()
     local active = on and held
     if active == 1 and Standard.focused then
         active = nil -- the D-pad is in a window, not on bar 1
@@ -372,13 +373,14 @@ local function updateOverlay()
         local bar = _G[info.bar]
         local barShown = bar and bar:IsVisible()
         local here = barShown and (view ~= "active" or layer == held) or false
-        local scale = Standard.Clusters.Scale(layer, held, view)
+        local scale = Standard.Clusters.Scale(layer, held, view, kind)
         for n = 1, BAR_SIZE do
             local button = _G[info.button .. n]
             local outline, label, cover = outlines[layer][n], labels[layer][n], covers[layer][n]
             local visible = here and button and button:IsVisible()
             if outline then
                 outline:SetShown(layer == active and visible or false)
+                outline.glow:SetShown(kind == "bars") -- a held pad is shown by its size and backdrop
                 outline.icon:SetAtlas(icons[1]:format(icons[2][n]))
             end
             if label then
@@ -411,7 +413,7 @@ local function updateOverlay()
             end
         end
         if backdrops[layer] then
-            backdrops[layer]:SetShown(view == "all" and layer == active and here)
+            backdrops[layer]:SetShown(kind == "pads" and view == "all" and layer == active and here)
         end
         local tag = tags[layer]
         if tag then
@@ -424,14 +426,16 @@ local function updateOverlay()
     end
 end
 
--- The controller's picture for a button, in a frame of our own on top of it. It is not a child of the
--- button, so the bar's layout ignores it.
+-- The controller's picture for a button and, on a row, the glow of the held bar: a frame of our own on
+-- top of it. It is not a child of the button, so the bar's layout ignores it. The glow is the one the
+-- grid menus use.
 local function makeOutline(button, n)
     local outline = CreateFrame("Frame", nil, UIParent)
     outline:SetFrameStrata("MEDIUM")
     outline:SetFrameLevel(610)
     outline:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
     outline:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 0, 0)
+    outline.glow = Standard.Glow(outline)
     if n <= 4 then
         outline.icon = Standard.DPadPicture(outline, 22)
         outline.icon:SetPoint("TOPLEFT", -4, 4)
@@ -442,6 +446,16 @@ local function makeOutline(button, n)
     end
     outline:Hide()
     return outline
+end
+
+-- Larger on a row than on a pad, where the pad's own shape already says which button is which.
+local function sizeBadge(icon, n, kind)
+    local row = kind == "bars"
+    local size = (n <= 4 and (row and 28 or 22)) or (row and 20 or 18)
+    icon:SetSize(size, size)
+    if icon.back then
+        icon.back:SetSize(size * 0.75, size * 0.75) -- the dark disc under a D-pad picture
+    end
 end
 
 -- Default actions -----------------------------------------------------------
@@ -519,26 +533,51 @@ local function makeLabel(button, n)
     return label
 end
 
--- The trigger pictures and the key's name, centred under the cluster: below is its Select button.
-local function makeTag(below, info)
+-- The trigger pictures and the key's name. anchors: the bar's first button, Select and last button.
+local function makeTag(info, anchors)
     local tag = CreateFrame("Frame", nil, UIParent)
     tag:SetFrameStrata("MEDIUM")
     tag:SetFrameLevel(605)
-    tag:SetSize(100, 20)
-    tag:SetPoint("TOP", below, "BOTTOMRIGHT", 1, 0)
-    local size = 20
+    tag.first, tag.select, tag.last = unpack(anchors)
     tag.word = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    tag.word:SetPoint("CENTER", #info.triggers * size / 2, 0)
     tag.word:SetText(info.tag)
     tag.icons = {}
     for i = 1, #info.triggers do
-        local icon = tag:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(size, size)
-        icon:SetPoint("RIGHT", tag.word, "LEFT", -(#info.triggers - i) * size - 2, 0)
-        tag.icons[i] = icon
+        tag.icons[i] = tag:CreateTexture(nil, "ARTWORK")
     end
     tag:Hide()
     return tag
+end
+
+-- Under a pad, by its Select button. On a row, at its outer end, the word on top.
+local function placeTag(tag, info, kind)
+    local count, pads = #info.triggers, kind == "pads"
+    local size = (pads and 20) or (count == 1 and 24) or 15
+    tag:ClearAllPoints()
+    tag.word:ClearAllPoints()
+    if pads then
+        tag:SetSize(100, 20)
+        tag:SetPoint("TOP", tag.select, "BOTTOMRIGHT", 1, 0)
+        tag.word:SetPoint("CENTER", count * size / 2, 0)
+    else
+        tag:SetSize(26, 44)
+        if info.left then
+            tag:SetPoint("RIGHT", tag.first, "LEFT", -2, 0)
+            tag.word:SetPoint("TOPRIGHT", 0, 0)
+        else
+            tag:SetPoint("LEFT", tag.last, "RIGHT", 2, 0)
+            tag.word:SetPoint("TOPLEFT", 0, 0) -- a long word grows away from the bar
+        end
+    end
+    for i, icon in ipairs(tag.icons) do
+        icon:ClearAllPoints()
+        icon:SetSize(size, size)
+        if pads then
+            icon:SetPoint("RIGHT", tag.word, "LEFT", -(count - i) * size - 2, 0)
+        else
+            icon:SetPoint("BOTTOM", 0, (count - i) * size)
+        end
+    end
 end
 
 -- Keys 5 and 6 --------------------------------------------------------------
@@ -711,10 +750,11 @@ local function build()
                         clicks[layer][n] = makeClick(button, FIXED[layer][n])
                     end
                 end
-                if info.triggers and n == BAR_SIZE - 1 then
-                    tags[layer] = makeTag(button, info)
-                end
             end
+        end
+        if info.triggers then
+            tags[layer] = makeTag(info, { _G[info.button .. 1], _G[info.button .. (BAR_SIZE - 1)],
+                _G[info.button .. BAR_SIZE] })
         end
     end
     -- Inspect: opens the target's menu. Only a secure button may do that without tainting the menu.
@@ -755,7 +795,16 @@ local function apply()
     setGameBar(MicroMenu, not on)
     setGameBar(BagsBar, not on)
     barArt(not on)
-    Standard.Clusters.Apply(on, Standard.GetView())
+    local kind = Standard.GetKind()
+    Standard.Clusters.Apply(on, Standard.GetView(), kind)
+    for layer in ipairs(LAYERS) do
+        for n, outline in pairs(outlines[layer]) do
+            sizeBadge(outline.icon, n, kind)
+        end
+    end
+    for layer, tag in pairs(tags) do
+        placeTag(tag, LAYERS[layer], kind)
+    end
     updateMouseIcons()
     updateWindowKeys()
     refreshSwitches()
@@ -985,13 +1034,15 @@ local function setup()
     end
     -- Once per character for each version of the layout. Never before the game has read your layouts:
     -- saving writes all of them, so saving too early would lose yours.
-    local who = UnitName("player")
+    -- Also when Action Pads or Action Bars is chosen: each has its own layout.
+    local who, kind = UnitName("player"), Standard.GetKind()
     db.arranged = db.arranged or {}
     local editor = EditModeManagerFrame
-    if db.arranged[who] ~= Standard.LAYOUT_VERSION and editor and editor.layoutInfo and not editor:IsShown() then
-        db.arranged[who] = Standard.LAYOUT_VERSION -- before: changing the layout brings us back here
+    local wanted = Standard.LAYOUT_VERSION .. " " .. kind
+    if db.arranged[who] ~= wanted and editor and editor.layoutInfo and not editor:IsShown() then
+        db.arranged[who] = wanted -- before: changing the layout brings us back here
         turnBarsOn()
-        Standard.UseLayout()
+        Standard.UseLayout(kind)
     end
 end
 
@@ -1024,8 +1075,11 @@ Standard.commands.bars = function(arg)
         db.bars = arg == "on"
         apply()
         say("Bar changes " .. arg .. (InCombatLockdown() and ", after combat." or "."))
+    elseif arg == "" then
+        Standard.SetKind("bars")
+        say("Action Bars" .. (InCombatLockdown() and ", after combat." or "."))
     else
-        say("/std bars on | off")
+        say("/std bars  (Action Bars)  or  /std bars on | off")
     end
 end
 
@@ -1034,13 +1088,14 @@ Standard.commands.layout = function()
         say("Leave combat first.")
     elseif db then
         turnBarsOn()
-        Standard.UseLayout(true) -- asked for, so a layout of your own is left and ours chosen
+        Standard.UseLayout(Standard.GetKind(), true) -- asked for: ours, as it was first
     end
 end
 
--- All or Active was chosen. In a fight it follows when the fight ends.
+-- All or Active, Pads or Bars was chosen. In a fight it follows when the fight ends.
 function Standard.ViewChanged()
     apply()
+    setup() -- the screen layout that goes with it
 end
 
 -- Events --------------------------------------------------------------------

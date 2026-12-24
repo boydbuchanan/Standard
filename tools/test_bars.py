@@ -49,6 +49,7 @@ function CreateFrame(kind, name, parent, template)
     local f = { kind = kind, name = name, template = template, events = {}, scripts = {}, attributes = {},
                 shown = true, strings = {} }
     function f:SetAllPoints(to) self.covered = to end
+    function f:ClearAllPoints() self.anchor, self.corner = nil, nil end
     f.EnableMouse = nothing
     function f:RegisterEvent(e) self.events[e] = true end
     function f:UnregisterEvent(e) self.events[e] = nil end
@@ -304,10 +305,11 @@ local function layout(name, kind)
 end
 stored = { layout("Default", 1) }
 activeLayout, wrote, added, activated = 1, nil, nil, nil
+-- As the game does, what is saved is what is read back: all but the two built-in layouts.
 C_EditMode = { GetLayouts = function() return { activeLayout = activeLayout, layouts = { unpack(stored) } } end,
-               SaveLayouts = function(info) wrote = info end,
-               OnLayoutAdded = function(i) added = i end,
-               SetActiveLayout = function(i) activated = i end }
+               SaveLayouts = function(info) wrote = info stored = { select(3, unpack(info.layouts)) } end,
+               OnLayoutAdded = function(i) added, activeLayout = i, i end,
+               SetActiveLayout = function(i) activated, activeLayout = i, i end }
 EditModePresetLayoutManager = { GetCopyOfPresetLayouts = function() return { layout("Modern", 0), layout("Classic", 0) } end }
 """
 
@@ -329,7 +331,9 @@ def load_addon(in_combat=False, before=""):
         g.loadstring(source, name)("Standard")
         if name == "Core.lua":  # Grid.lua has its own checks; here just note who asks it
             lua.execute("closers = {} Standard.CloseMenusWith = function(b) closers[#closers + 1] = b end")
-            lua.execute("glowing = {} Standard.Glow = function(f) glowing[f] = true end")  # Window.lua's
+            lua.execute("glowing = {} Standard.Glow = function(f) local glow = { shown = true } "  # Window.lua's
+                        "function glow:SetShown(s) self.shown = s and true or false end "
+                        "glowing[f] = glow return glow end")
             lua.execute("Standard.DPadPicture = function(f) local t = f:CreateTexture() t.back = f:CreateTexture() "
                         "return t end")
 
@@ -766,7 +770,7 @@ def settings_of(made, system, index):
 lua, g, fire = load_addon()
 made = g.wrote.layouts[4]
 check("on a built-in layout: our own copy is made and chosen, with no reload",
-      len(g.wrote.layouts) == 4 and made.layoutName == "Standard" and made.layoutType == 1
+      len(g.wrote.layouts) == 4 and made.layoutName == "Standard Pads" and made.layoutType == 1
       and g.wrote.activeLayout == 4 and g.added == 4 and g.reloads == 0)
 at = anchors(made)
 check("the four bars are where the clusters go: two at the sides, one over the other in the middle",
@@ -796,13 +800,37 @@ check("a layout of your own is never changed unasked",
 g.SlashCmdList["STANDARD"]("layout")
 check("asked for, ours is made beside it", g.added == 4 and g.wrote.activeLayout == 4
       and len(anchors(g.wrote.layouts[3])) == 0)
-lua, g, fire = load_addon(before='stored[1].layoutName = "Standard"')
-check("an older Standard layout is brought up to date, not doubled",
-      len(g.wrote.layouts) == 3 and g.wrote.activeLayout == 3 and g.activated == 3 and g.added is None
-      and (0, 1) in anchors(g.wrote.layouts[3]))
+
+# Pads and Bars each have a layout, so what is moved in one stays put.
 lua, g, fire = load_addon(before='stored[1].layoutName = "Standard" activeLayout = 3 '
-                                 'StandardDB = { arranged = { Tester = true } }')
-check("also for a character that had the last version", g.activated == 3 and (3, 1) in anchors(g.wrote.layouts[3]))
+                                 'StandardDB = { arranged = { Tester = 2 } }')
+slash = g.SlashCmdList["STANDARD"]
+check("from the last version: Pads get a layout of their own, and Standard is not yet touched",
+      g.added == 4 and g.wrote.layouts[4].layoutName == "Standard Pads" and len(anchors(g.wrote.layouts[3])) == 0)
+g.wrote = None
+slash("bars")
+rows = anchors(g.wrote.layouts[3])
+check("Action Bars goes back to Standard, written as the rows were arranged",
+      g.wrote.activeLayout == 3 and g.activated == 3 and len(g.wrote.layouts) == 4
+      and rows[(0, 1)][:3] == ("TOPLEFT", "MainStatusTrackingBarContainer", "BOTTOMLEFT")
+      and settings_of(g.wrote.layouts[3], 0, 1)[1] == 1)
+check("with everything else the same in both", rows[(3, 1)] == at[(3, 1)] and rows[(26, 1)] == at[(26, 1)])
+lua.execute("stored[1].systems[1].anchorInfo.offsetX = 33")  # moved by hand in Edit Mode
+g.wrote, g.activated = None, None
+slash("pads")
+check("choosing Pads again only chooses their layout", g.wrote is None and g.activated == 4)
+slash("bars")
+check("and what you moved is still there", g.wrote is None and g.activated == 3
+      and lua.eval("stored[1].systems[1].anchorInfo.offsetX") == 33)
+slash("layout")
+check("/std layout puts ours back as it was", lua.eval("stored[1].systems[1].anchorInfo.offsetX") == 0)
+g.inCombat = True
+g.activated = None
+slash("pads")
+check("chosen in a fight, it waits", g.activated is None)
+g.inCombat = False
+fire("PLAYER_REGEN_ENABLED")
+check("and follows when it ends", g.activated == 4)
 
 lua, g, fire = load_addon(before='toggles = { true, false, false, true, false, false, false }')
 check("bars 2-4 switched off are turned on, others left alone, and a reload suggested",
@@ -885,6 +913,62 @@ check("in a fight the clusters are not moved", is_on("ActionButton1", "MultiBarR
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
 check("and follow when it ends", is_on("ActionButton1", "MainActionBar", -131, 0))
+
+slash("bars")
+ticker.scripts.OnUpdate(ticker, 0.25)
+
+
+def in_place(name):
+    spot = placed(name)
+    return spot is not None and g.rawequal(spot[0], g[name].container) and spot[1:] == (0, 0)
+
+
+def glows():
+    return sorted(button_of(g, f.anchor) for f, glow in g.glowing.items() if f.shown and glow.shown)
+
+
+def wears_art(name):
+    return "gamepad" in (g[name].normal or "")
+
+
+check("Action Bars: every button in the game's own place, at full size",
+      all(in_place(p + str(n)) and g[p + str(n)].scale == 1 and g[p + str(n)].alpha == 1
+          for p in PREFIXES for n in range(1, 13)))
+check("in the game's own square art", not any(wears_art(p + str(n)) for p in PREFIXES for n in range(1, 13))
+      and len(dict(g.ActionButton5.icon.masks)) == 0)
+check("the held bar glows, with no backdrop", glows() == bar("ActionButton") and backdrops(g) == [])
+hold(2, shift=True)
+check("and the glow follows the trigger", glows() == bar("MultiBarBottomLeftButton"))
+hold(1)
+side = {t.strings[1].value: (button_of(g, t.anchor), t.corner) for t in tags(g)}
+check("tags on the outer sides: left of the left bar, right of the right bars",
+      [side[n] for n in ("Shift", "Alt", "Shift+Alt")]
+      == [("MultiBarBottomLeftButton1", "RIGHT"), ("MultiBarBottomRightButton12", "LEFT"),
+          ("MultiBarRightButton12", "LEFT")])
+slash("active")
+fire("MODIFIER_STATE_CHANGED")
+
+
+def middle(name, n):
+    spot = placed(name)
+    return (spot is not None and spot[0].name == "StandardClusterMiddle" and spot[1:] == ((n - 6.5) * 47, 0))
+
+
+check("Active bars: one row in the middle, whichever is held",
+      all(middle(p + str(n), n) for p in PREFIXES for n in range(1, 13))
+      and (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (1, 0)
+      and g.ActionButton1.level > 50
+      and sorted(n for n, f in labels(g).items() if f.shown) == bar("ActionButton"))
+hold(2, shift=True)
+check("a trigger swaps which row is seen",
+      (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (0, 1)
+      and glows() == bar("MultiBarBottomLeftButton"))
+hold(1)
+slash("all")
+slash("pads")
+ticker.scripts.OnUpdate(ticker, 0.25)
+check("and back to Pads", wears_art("ActionButton5") and is_on("ActionButton1", "MainActionBar", -131, 0)
+      and glows() == [] and backdrops(g) != [] and g.MultiBarBottomLeftButton1.scale == 0.8)
 
 g.MainActionBar.BorderArt.alpha, g.dividers[2].alpha = 1, 1
 ticker.scripts.OnUpdate(ticker, 0.25)

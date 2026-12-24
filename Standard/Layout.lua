@@ -1,27 +1,20 @@
--- Standard: the screen layout everyone gets.
+-- Standard: the screen layouts everyone gets, one for Action Pads and one for Action Bars.
 -- Arranged by hand in Edit Mode, then tidied: player and target level, the class bars in one spot, the
--- gryphons in the corners, and the four bars where their clusters go (see Clusters.lua). Only the saved
--- Edit Mode layout is written; the game does all the moving.
+-- gryphons in the corners. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
-local NAME = "Standard"
-local VERSION = 2 -- raise this when the layout changes, and it is given out again
+-- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
+local NAMES = { bars = "Standard", pads = "Standard Pads" }
+local VERSION = 3 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
-local LAYOUT = {
-    { 0, 1, "BOTTOM", "BOTTOM", 0, 194, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
-    { 0, 2, "BOTTOM", "BOTTOM", -300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-    { 0, 3, "BOTTOM", "BOTTOM", 300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-    { 0, 4, "BOTTOM", "BOTTOM", 0, 64, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+local COMMON = { -- the same in both
     { 0, 5, "RIGHT", "RIGHT", -5, -77, default = true, set = { [0] = 1, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 6, "TOP", "CENTER", 0, 0, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 7, "TOP", "CENTER", 0, -50, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 8, "TOP", "CENTER", 0, -100, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-    { 0, 11, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
-    { 0, 12, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
-    { 0, 13, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
     { 1, nil, "TOPRIGHT", "BOTTOMRIGHT", -24, 11, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1 } },
     { 2, nil, "TOPRIGHT", "TOPRIGHT", 0, 0, default = true, set = { [0] = 0, [1] = 0, [2] = 5, [3] = 5 } },
     { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 1, [16] = 0 } },
@@ -45,7 +38,6 @@ local LAYOUT = {
     { 12, nil, "TOPRIGHT", "TOPRIGHT", -110, -275, default = true, set = { [0] = 40, [1] = 0, [2] = 0 } },
     { 13, nil, "LEFT", "LEFT", 154, -38, set = { [0] = 0, [1] = 0, [2] = 6 } },
     { 14, nil, "BOTTOMLEFT", "BOTTOMRIGHT", 7, -4, to = "MicroMenuContainer", default = true, set = { [0] = 0, [1] = 0, [2] = 5 } },
-    { 15, 1, "BOTTOM", "BOTTOM", 0, 8, set = { [3] = 10 } },
     { 15, 2, "BOTTOM", "BOTTOM", 0, 17, default = true, set = { [3] = 10 } },
     { 16, nil, "RIGHT", "RIGHT", 0, 0, default = true, set = { [0] = 5 } },
     { 17, nil, "TOP", "TOP", 0, -100, default = true, set = { [0] = 0 } },
@@ -62,24 +54,59 @@ local LAYOUT = {
     { 22, 4, "TOP", "TOP", 0, -130, default = true, set = { [3] = 5, [4] = 5, [6] = 50, [7] = 0, [8] = 2 } },
     { 23, nil, "TOP", "TOP", 0, 0, set = { [0] = 3, [1] = 2, [2] = 2, [3] = 0, [4] = 20, [5] = 0, [6] = 50, [8] = 0, [9] = 1, [10] = 0, [11] = 5, [12] = 0 } },
     { 24, nil, "TOP", "TOP", 0, -182, default = true },
-    { 25, nil, "BOTTOM", "BOTTOM", 0, 336 },
     { 26, 1, "BOTTOMLEFT", "BOTTOMLEFT", 0, 0, set = { [0] = 0 } },
     { 26, 2, "BOTTOMRIGHT", "BOTTOMRIGHT", 0, 0, set = { [0] = 0 } },
     { 27, nil, "CENTER", "CENTER", -68, -68, to = "Minimap", default = true, set = { [0] = 10 } },
     { 28, nil, "CENTER", "CENTER", 0, 0, default = true, set = { [0] = 5 } },
-    { 29, 1, "BOTTOM", "BOTTOM", -108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-    { 29, 2, "BOTTOM", "BOTTOM", 108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-    { 29, 3, "BOTTOM", "BOTTOM", 0, 390, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
 }
-Standard.LAYOUT, Standard.LAYOUT_VERSION = LAYOUT, VERSION
+local XP = "MainStatusTrackingBarContainer"
+local KINDS = {
+    -- The rows as arranged by hand: the XP bar in the middle, bars 2 and 3 on its two ends and bars
+    -- 1 and 4 hanging under them.
+    bars = {
+        { 0, 1, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 0, [9] = 1 } },
+        { 0, 2, "BOTTOMLEFT", "TOPLEFT", 0, 4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 3, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 4, "TOPRIGHT", "BOTTOMRIGHT", 0, -4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 11, "BOTTOM", "BOTTOM", 0, 121, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 0, 12, "BOTTOM", "BOTTOM", 0, 121, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
+        { 0, 13, "BOTTOM", "BOTTOM", 0, 121, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 25, nil, "BOTTOM", "BOTTOM", 0, 121 },
+        { 15, 1, "BOTTOM", "BOTTOM", 0, 50, set = { [3] = 10 } },
+        { 29, 1, "BOTTOM", "BOTTOM", -108, 155, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 2, "BOTTOM", "BOTTOM", 108, 155, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "BOTTOM", "BOTTOM", 0, 173, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+    },
+    -- Each bar is the middle of its pad (Clusters.lua draws them).
+    pads = {
+        { 0, 1, "BOTTOM", "BOTTOM", 0, 194, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
+        { 0, 2, "BOTTOM", "BOTTOM", -300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 3, "BOTTOM", "BOTTOM", 300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 4, "BOTTOM", "BOTTOM", 0, 64, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 11, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 0, 12, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
+        { 0, 13, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 15, 1, "BOTTOM", "BOTTOM", 0, 8, set = { [3] = 10 } },
+        { 25, nil, "BOTTOM", "BOTTOM", 0, 336 },
+        { 29, 1, "BOTTOM", "BOTTOM", -108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 2, "BOTTOM", "BOTTOM", 108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "BOTTOM", "BOTTOM", 0, 390, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+    },
+}
+Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = KINDS, NAMES, VERSION
+for _, rows in pairs(KINDS) do
+    for _, row in ipairs(COMMON) do
+        rows[#rows + 1] = row
+    end
+end
 
 local function say(text)
     print("|cff33ccffStandard|r " .. text)
 end
 
-local function write(layout)
+local function write(layout, rows)
     local ours = {}
-    for _, row in ipairs(LAYOUT) do
+    for _, row in ipairs(rows) do
         ours[row[1] .. ":" .. (row[2] or "")] = row
     end
     for _, entry in ipairs(layout.systems) do
@@ -103,9 +130,12 @@ local function write(layout)
     end
 end
 
--- Puts this character on the layout: a saved one called Standard, made if there is none. A layout of
--- your own under another name is left alone, unless asked for (force). True if it was done.
-function Standard.UseLayout(force)
+-- Puts this character on the layout for "pads" or "bars": the saved one of that name, made if there
+-- is none. It is written the first time (for each VERSION) and after that only chosen, so what you move
+-- stays. A layout of your own under another name is left alone. reset: asked for by name, so ours is
+-- chosen whatever is in use, and written again. True if it is in use.
+function Standard.UseLayout(kind, reset)
+    local name = NAMES[kind]
     local info = C_EditMode.GetLayouts()
     local layouts = EditModePresetLayoutManager:GetCopyOfPresetLayouts()
     local presets = #layouts
@@ -116,8 +146,9 @@ function Standard.UseLayout(force)
     if not active then
         return false
     end
-    local builtIn = active.layoutType == Enum.EditModeLayoutType.Preset
-    if not (force or builtIn or active.layoutName == NAME) then
+    local ours = active.layoutName == NAMES.pads or active.layoutName == NAMES.bars
+    if not (reset or ours or active.layoutType == Enum.EditModeLayoutType.Preset) then
+        say("Your own screen layout is kept. /std layout changes to ours.")
         return false
     end
     local index, accounts = nil, 0
@@ -125,7 +156,7 @@ function Standard.UseLayout(force)
         if layouts[i].layoutType == Enum.EditModeLayoutType.Account then
             accounts = accounts + 1
         end
-        if layouts[i].layoutName == NAME and index ~= info.activeLayout then
+        if layouts[i].layoutName == name and index ~= info.activeLayout then
             index = i -- the one in use, if it is one of them
         end
     end
@@ -136,13 +167,22 @@ function Standard.UseLayout(force)
             return false
         end
         local copy = CopyTable(active) -- so the one in use stays as it was
-        copy.layoutName, copy.layoutType = NAME, Enum.EditModeLayoutType.Account
+        copy.layoutName, copy.layoutType = name, Enum.EditModeLayoutType.Account
         index = presets + accounts + 1
         table.insert(layouts, index, copy)
     end
-    write(layouts[index])
-    info.layouts, info.activeLayout = layouts, index
-    C_EditMode.SaveLayouts(info)
+    StandardDB.written = StandardDB.written or {}
+    local fresh = made or reset or StandardDB.written[name] ~= VERSION
+    if not fresh and index == info.activeLayout then
+        return true -- there already
+    end
+    info.activeLayout = index
+    if fresh then
+        StandardDB.written[name] = VERSION
+        write(layouts[index], KINDS[kind])
+        info.layouts = layouts
+        C_EditMode.SaveLayouts(info)
+    end
     if made then
         C_EditMode.OnLayoutAdded(index, true, false)
     else

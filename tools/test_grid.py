@@ -111,7 +111,9 @@ end
 mode, big, asked = "compact", 1.5, {}
 function Standard.IsBig() return mode == "big" end
 function Standard.SetMode(m) mode = m end
-small, view = 1, "all"
+small, view, kind = 1, "all", "pads"
+function Standard.GetKind() return kind end
+function Standard.SetKind(k) kind = k end
 function Standard.GetSize(m) if m == "compact" then return small end return big end
 function Standard.SetSize(m, v)
     v = math.floor(v * 10 + 0.5) / 10
@@ -1231,6 +1233,9 @@ check("Compact has its own, and both read as percentages",
       abs(g.small - 0.9) < 1e-9 and sorted(shown_text()) == ["140%", "90%"])
 press("Active")
 check("All and Active", g.view == "active" and buttons["Active"].enabled is False and buttons["All"].enabled is True)
+check("drawn as Pads to start with", buttons["Action Pads"].enabled is False and buttons["Action Bars"].enabled is True)
+press("Action Bars")
+check("and as Bars when chosen", g.kind == "bars" and buttons["Action Bars"].enabled is False)
 press("Small")
 check("Small sets All and Compact", (g.view, g.mode) == ("all", "compact"))
 press("Large")

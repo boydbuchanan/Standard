@@ -1,7 +1,8 @@
 -- Standard: the anchor addon.
 -- Owns the two display choices and the saved settings the other addons read:
 --   * Compact / Big: the size of the interface.
---   * All / Active: all four controller clusters, or only the one being held.
+--   * Action Pads / Action Bars: the four bars drawn as controllers, or as the game's rows.
+--   * All / Active: all four of them, or only the one being held.
 -- Large is Big with Active; Small is Compact with All.
 --
 -- Compact and Big are each your own UI scale times a percentage of their own. The whole interface is
@@ -24,7 +25,7 @@ local ADDON = ...
 local Standard = {}
 _G.Standard = Standard
 
-Standard.version = "0.27" -- keep in step with Standard.toc
+Standard.version = "0.28" -- keep in step with Standard.toc
 Standard.commands = {}   -- other files in this addon add "/std <word>" commands here
 
 local MODES = { big = "Big", compact = "Compact" }
@@ -35,6 +36,7 @@ local SIZES = {
     big = { key = "bigSize", default = 1.5, min = 1.1, max = 1.5 },
 }
 local VIEWS = { all = "All", active = "Active" }
+local KINDS = { pads = "Action Pads", bars = "Action Bars" } -- what the four bars are drawn as
 local PRESETS = { large = { "big", "active" }, small = { "compact", "all" } }
 local CLOSE = 0.0005                -- scales closer than this are the same
 
@@ -93,6 +95,10 @@ function Standard.GetView()
     return db and db.view or "all"
 end
 
+function Standard.GetKind()
+    return db and db.kind or "pads"
+end
+
 -- Returns true if the mode was accepted. In combat the size changes when combat ends.
 function Standard.SetMode(mode)
     if not db or not MODES[mode] then
@@ -133,6 +139,18 @@ function Standard.SetView(view)
     return true
 end
 
+-- "pads" or "bars". In a fight it follows when the fight ends.
+function Standard.SetKind(kind)
+    if not db or not KINDS[kind] then
+        return false
+    end
+    db.kind = kind
+    if Standard.ViewChanged then
+        Standard.ViewChanged()
+    end
+    return true
+end
+
 -- "large" or "small": size and view together.
 function Standard.SetPreset(name)
     local preset = PRESETS[name]
@@ -169,15 +187,17 @@ SlashCmdList["STANDARD"] = function(msg)
         changed = Standard.SetMode(cmd)
     elseif VIEWS[cmd] then
         Standard.SetView(cmd)
+    elseif KINDS[cmd] then -- "bars" is taken by Bars.lua, which also turns our changes on and off
+        Standard.SetKind(cmd)
     elseif PRESETS[cmd] then
         changed = Standard.SetPreset(cmd)
     elseif cmd == "size" then -- a percentage, for the mode in use
         changed = Standard.SetSize(db.mode, (tonumber((arg:gsub("%%", ""))) or 0) / 100)
     end
     local range = SIZES[db.mode]
-    say(MODES[db.mode] .. " at " .. math.floor(db[range.key] * 100 + 0.5) .. "%, bars " .. VIEWS[db.view]
-        .. "   (/std large | small | big | compact | all | active | size " .. range.min * 100 .. " to "
-        .. range.max * 100 .. " | layout | keys | bars | actions)")
+    say(MODES[db.mode] .. " at " .. math.floor(db[range.key] * 100 + 0.5) .. "%, " .. KINDS[db.kind] .. ", "
+        .. VIEWS[db.view] .. "   (/std large | small | big | compact | pads | bars | all | active | size "
+        .. range.min * 100 .. " to " .. range.max * 100 .. " | layout | keys | actions)")
     if changed and InCombatLockdown() then
         say("The size will change after combat.")
     end
@@ -193,6 +213,9 @@ local function load()
     end
     if not VIEWS[db.view] then
         db.view = "all"
+    end
+    if not KINDS[db.kind] then
+        db.kind = "pads"
     end
     -- Sizes saved before each mode had its own start again from the new defaults.
     local old = db.sizes ~= 2
