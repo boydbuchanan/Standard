@@ -66,8 +66,10 @@ function CreateFrame(kind, name, parent, template)
         f.PortraitContainer = { portrait = widget(), CircleMask = widget() }
         f.PortraitContainer.CircleMask.ClearAllPoints = nothing
     end
-    f.SetFrameStrata = nothing
+    f.SetFrameStrata, f.ClearAllPoints = nothing, nothing
     function f:SetSize(w, h) self.width, self.height = w, h end
+    function f:SetHeight(h) self.height = h end
+    function f:GetHeight() return self.height end
     function f:SetPoint(...) self.point = { ... } end
     f.SetAllPoints, f.EnableMouse, f.RegisterForDrag = nothing, nothing, nothing
     function f:IsVisible() return self.shown end
@@ -93,20 +95,32 @@ function CreateFrame(kind, name, parent, template)
 end
 UIParent = CreateFrame("Frame", "UIParent")
 GameMenuFrame = CreateFrame("Frame", "GameMenuFrame")
+function GameMenuFrame:Layout() self.height = 400 end
+function HideUIPanel(frame) frame.shown = false end
 Minimap = CreateFrame("Frame", "Minimap")
 ContainerFrameCombinedBags = CreateFrame("Frame", "ContainerFrameCombinedBags")
 ContainerFrameCombinedBags.shown = false
 opened = {}
 function ShowUIPanel(name) opened[#opened + 1] = name end
-function hooksecurefunc(name, fn)
-    local first = _G[name]
-    _G[name] = function(...) first(...) fn(...) end
+function hooksecurefunc(a, b, c)
+    local target, name, fn = _G, a, b
+    if c then target, name, fn = a, b, c end
+    local first = target[name]
+    target[name] = function(...) first(...) fn(...) end
 end
-mode, big, asked = "compact", 1.25, {}
+mode, big, asked = "compact", 1.5, {}
 function Standard.IsBig() return mode == "big" end
 function Standard.SetMode(m) mode = m end
-function Standard.GetBigSize() return big end
-function Standard.SetBigSize(v) if v >= 0.8 and v <= 1.5 then big = v end end
+small, view = 1, "all"
+function Standard.GetSize(m) if m == "compact" then return small end return big end
+function Standard.SetSize(m, v)
+    v = math.floor(v * 10 + 0.5) / 10
+    if m == "compact" and v >= 0.8 and v <= 1.1 then small = v elseif m == "big" and v >= 1.1 and v <= 1.5 then big = v end
+end
+function Standard.GetView() return view end
+Standard.commands.layout = function() asked[#asked + 1] = "layout" end
+function Standard.SetView(v) view = v end
+function Standard.SetPreset(p) if p == "large" then mode, view = "big", "active" else mode, view = "compact", "all" end end
 Standard.commands.bars = function(a) asked[#asked + 1] = "bars " .. a StandardDB.bars = a == "on" end
 Standard.commands.keys = function(a) asked[#asked + 1] = "keys " .. a end
 C_Texture = { GetAtlasInfo = function() return { width = 55, height = 60 } end }
@@ -1093,7 +1107,7 @@ check("the window lists every button of ours", window.shown is True and titles =
 def place_of(name):
     """(column, row) of a square in the window, from where it was put."""
     point = rows[titles.index(name)].point
-    return ((point[4] - 30) / 76, (-point[5] - 66) / 68)
+    return ((point[4] - 30) / 76, (-point[5] - 66) / 74)
 
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
@@ -1201,10 +1215,26 @@ def press(label):
 
 press("Big")
 check("Big and Compact", g.mode == "big" and buttons["Big"].enabled is False and buttons["Compact"].enabled is True)
-press("+")
-press("+")
 press("-")
-check("the Big size goes up and down", abs(g.big - 1.3) < 1e-9)
+press("-")
+press("+")
+check("the Big size goes up and down a tenth at a time", abs(g.big - 1.4) < 1e-9)
+steps = [f for f in g.frames.values() if f.template == "UIPanelButtonTemplate" and f.label == "-"]
+
+
+def shown_text():
+    return [t.value for f in g.frames.values() for t in f.strings.values() if t.value and t.value.endswith("%")]
+
+
+steps[0].scripts.OnClick(steps[0])
+check("Compact has its own, and both read as percentages",
+      abs(g.small - 0.9) < 1e-9 and sorted(shown_text()) == ["140%", "90%"])
+press("Active")
+check("All and Active", g.view == "active" and buttons["Active"].enabled is False and buttons["All"].enabled is True)
+press("Small")
+check("Small sets All and Compact", (g.view, g.mode) == ("all", "compact"))
+press("Large")
+check("Large sets Active and Big", (g.view, g.mode) == ("active", "big"))
 press("Compact")
 check("and back", g.mode == "compact")
 box = [f for f in g.frames.values() if f.template == "UICheckButtonTemplate"][0]
@@ -1213,13 +1243,29 @@ box.checked = False
 box.scripts.OnClick(box)
 press("Set up our keys")
 press("Put mine back")
-check("bars off and the key buttons run the same as the /std commands",
-      list(g.asked.values()) == ["bars off", "keys ", "keys undo"] and box.checked is False)
+press("Our screen layout")
+check("bars off, the key and layout buttons run the same as the /std commands",
+      list(g.asked.values()) == ["bars off", "keys ", "keys undo", "layout"] and box.checked is False)
 box.checked = True
 box.scripts.OnClick(box)
 
 g.Standard.commands.actions()
 check("the command closes it too", window.shown is False)
+
+# The way in from the Game Menu.
+menu_button = g.named["StandardGameMenuButton"]
+g.GameMenuFrame.Layout(g.GameMenuFrame)
+check("the Game Menu makes room for our button, however often it lays itself out",
+      g.GameMenuFrame.height == 444 and menu_button.label == "Standard" and menu_button.ignoreInLayout is True)
+g.GameMenuFrame.shown = True
+g.named["StandardActionsTab3"].scripts.OnClick(g.named["StandardActionsTab3"])
+menu_button.scripts.OnClick(menu_button)
+check("it closes the Game Menu and opens the settings",
+      g.GameMenuFrame.shown is False and window.shown is True
+      and [sheet.shown for sheet in sheets] == [True, False, False, False])
+menu_button.scripts.OnClick(menu_button)
+check("and leaves them open if they already are", window.shown is True)
+g.Standard.commands.actions()
 
 # One window of ours at a time.
 mini = g.named["StandardMinimapButton"]
@@ -1293,7 +1339,7 @@ login(g)
 g.Standard.commands.actions()
 window = g.named["StandardActionsWindow"]
 shown = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]
-at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 66) / 68) for f in shown}
+at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 66) / 74) for f in shown}
 check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == (0, 0) and at["Command"] == (3, 0)
       and at["Res Auras"] == (0, 1) and at["Buffs"] == (0, 2) and at["Protection"] == (2, 2)
       and at["Auras"] == (0, 4) and at["Retribution"] == (1, 4))

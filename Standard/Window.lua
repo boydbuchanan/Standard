@@ -55,7 +55,7 @@ end
 local GRID = {
     cell = 48,   -- a square
     pitchX = 76, -- from one square to the next, across
-    pitchY = 68, -- and down
+    pitchY = 74, -- and down
     side = 30,   -- left and right of the squares
     top = 66,    -- above them: the title bar, the corner picture and the heading
     name = 16,   -- the line under a square
@@ -152,6 +152,37 @@ end
 function Standard.GridPlace(button, window, column, row)
     button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX,
         -(GRID.top + row * GRID.pitchY))
+end
+
+-- The sunken border of the game's text boxes, behind whatever belongs together. Returns a frame to
+-- place and size; its pieces follow.
+function Standard.InputBorder(parent)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetFrameLevel(parent:GetFrameLevel()) -- behind the squares on it
+    local function piece(name)
+        local texture = frame:CreateTexture(nil, "BACKGROUND")
+        texture:SetTexture("Interface\\Common\\Common-Input-Border-" .. name)
+        if #name == 2 then
+            texture:SetSize(8, 8)
+        end
+        return texture
+    end
+    local tl, tr, bl, br = piece("TL"), piece("TR"), piece("BL"), piece("BR")
+    tl:SetPoint("TOPLEFT")
+    tr:SetPoint("TOPRIGHT")
+    bl:SetPoint("BOTTOMLEFT")
+    br:SetPoint("BOTTOMRIGHT")
+    local function fill(name, from, fromPoint, to, toPoint)
+        local texture = piece(name)
+        texture:SetPoint("TOPLEFT", from, fromPoint)
+        texture:SetPoint("BOTTOMRIGHT", to, toPoint)
+    end
+    fill("T", tl, "TOPRIGHT", tr, "BOTTOMLEFT")
+    fill("B", bl, "TOPRIGHT", br, "BOTTOMLEFT")
+    fill("L", tl, "BOTTOMLEFT", bl, "TOPRIGHT")
+    fill("R", tr, "BOTTOMLEFT", br, "TOPRIGHT")
+    fill("M", tl, "BOTTOMRIGHT", br, "TOPLEFT")
+    return frame
 end
 
 -- The line under the title bar, clear of the corner picture. It belongs to sheet.

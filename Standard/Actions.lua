@@ -27,7 +27,7 @@ local TABS = {
     { title = "Menu", icon = "INV_Misc_Book_09" },
     { title = "Class", icon = "INV_Misc_Book_11" }, -- only if this class has any
 }
-local BIG_STEP = 0.05
+local SIZE_STEP = 0.1
 local COLUMNS = 6 -- at least: the Consumables menu and its five single buttons make one row
 local MENU_CLICK = "/click StandardFoodButton"
 local QUESTION = "INV_Misc_QuestionMark" -- the game then shows the picture of what the macro names
@@ -391,11 +391,10 @@ local function dress(button, item)
     button.name:SetText(item.title)
 end
 
--- The dark strip behind the single buttons of a row, and the arrow from their menu.
+-- The sunken box round the single buttons of a row, and the arrow from their menu.
 local function newTray(sheet)
-    local tray = { back = sheet:CreateTexture(nil, "BACKGROUND", nil, -8),
+    local tray = { back = Standard.InputBorder(sheet),
         arrow = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge") }
-    tray.back:SetColorTexture(0, 0, 0, 0.5)
     tray.arrow:SetText(">")
     return tray
 end
@@ -404,8 +403,9 @@ local function placeTray(sheet, tray, line, count, led)
     local GRID = Standard.GRID
     local x, y = GRID.side + GRID.pitchX, GRID.top + line * GRID.pitchY
     tray.back:ClearAllPoints()
-    tray.back:SetPoint("TOPLEFT", sheet, "TOPLEFT", x - 8, -(y - 6))
-    tray.back:SetSize(math.max(0, count - 1) * GRID.pitchX + GRID.cell + 16, GRID.cell + GRID.name + 8)
+    -- Inside its own line, with a gap before the next.
+    tray.back:SetPoint("TOPLEFT", sheet, "TOPLEFT", x - 8, -(y - 4))
+    tray.back:SetSize(math.max(0, count - 1) * GRID.pitchX + GRID.cell + 16, GRID.pitchY - 4)
     tray.back:SetShown(count > 0)
     tray.arrow:ClearAllPoints()
     tray.arrow:SetPoint("CENTER", sheet, "TOPLEFT", GRID.side + (GRID.cell + GRID.pitchX) / 2 - 4,
@@ -487,35 +487,53 @@ local function settings(sheet)
         end)
         return made
     end
-    local function resize(step)
-        local size = math.floor((Standard.GetBigSize() + step) / BIG_STEP + 0.5) * BIG_STEP
-        Standard.SetBigSize(size) -- refused outside the range Core.lua allows
+    -- A heading with a percentage stepper under it, for one of the two sizes.
+    local function stepper(mode, title, x, y)
+        local function resize(step)
+            Standard.SetSize(mode, Standard.GetSize(mode) + step) -- refused outside the range Core.lua allows
+        end
+        label(title, x, y)
+        button("-", x, y + 18, 28, function() resize(-SIZE_STEP) end)
+        local value = label("", x + 36, y + 24, "GameFontHighlight")
+        button("+", x + 82, y + 18, 28, function() resize(SIZE_STEP) end)
+        return function()
+            value:SetText(math.floor(Standard.GetSize(mode) * 100 + 0.5) .. "%")
+        end
     end
 
-    label("Interface size", 20, TOP)
-    local compact = button("Compact", 20, TOP + 18, 90, function() Standard.SetMode("compact") end)
-    local big = button("Big", 114, TOP + 18, 90, function() Standard.SetMode("big") end)
-    button("-", 212, TOP + 18, 28, function() resize(-BIG_STEP) end)
-    local size = label("", 248, TOP + 24, "GameFontHighlight")
-    button("+", 288, TOP + 18, 28, function() resize(BIG_STEP) end)
+    local RIGHT = 262
+    label("Both together", 20, TOP)
+    button("Large", 20, TOP + 18, 90, function() Standard.SetPreset("large") end)
+    button("Small", 114, TOP + 18, 90, function() Standard.SetPreset("small") end)
+    label("Controller bars shown", 20, TOP + 56)
+    local all = button("All", 20, TOP + 74, 90, function() Standard.SetView("all") end)
+    local active = button("Active", 114, TOP + 74, 90, function() Standard.SetView("active") end)
+    label("Interface size", 20, TOP + 112)
+    local compact = button("Compact", 20, TOP + 130, 90, function() Standard.SetMode("compact") end)
+    local big = button("Big", 114, TOP + 130, 90, function() Standard.SetMode("big") end)
+    local compactValue = stepper("compact", "Compact size", RIGHT, TOP)
+    local bigValue = stepper("big", "Big size", RIGHT, TOP + 56)
 
-    label("Action bars", 20, TOP + 56)
     local bars = CreateFrame("CheckButton", nil, sheet, "UICheckButtonTemplate")
-    bars:SetPoint("TOPLEFT", sheet, "TOPLEFT", 16, -(TOP + 72))
+    bars:SetPoint("TOPLEFT", sheet, "TOPLEFT", 16, -(TOP + 168))
     bars:SetScript("OnClick", function(self)
         Standard.commands.bars(self:GetChecked() and "on" or "off")
         refresh()
     end)
-    label("Use Standard's bars and buttons", 52, TOP + 82, "GameFontHighlight")
+    label("Use Standard's bars and buttons", 52, TOP + 178, "GameFontHighlight")
 
-    label("Keys and controller", 20, TOP + 116)
-    button("Set up our keys", 20, TOP + 134, 140, function() Standard.commands.keys("") end)
-    button("Put mine back", 168, TOP + 134, 140, function() Standard.commands.keys("undo") end)
+    label("Keys and controller", 20, TOP + 210)
+    button("Set up our keys", 20, TOP + 228, 140, function() Standard.commands.keys("") end)
+    button("Put mine back", 168, TOP + 228, 140, function() Standard.commands.keys("undo") end)
+    button("Our screen layout", 316, TOP + 228, 140, function() Standard.commands.layout() end)
 
     function refresh()
         compact:SetEnabled(Standard.IsBig())
         big:SetEnabled(not Standard.IsBig())
-        size:SetText(string.format("%.2f", Standard.GetBigSize()))
+        all:SetEnabled(Standard.GetView() ~= "all")
+        active:SetEnabled(Standard.GetView() ~= "active")
+        compactValue()
+        bigValue()
         bars:SetChecked(StandardDB.bars ~= false)
     end
     sheet:SetScript("OnShow", refresh)
@@ -590,7 +608,7 @@ local function buildWindow()
     local function refresh()
         local rows = contents()
         for t = 1, count do
-            local columns, lines = COLUMNS, 3 -- what the settings need
+            local columns, lines = COLUMNS, t == 1 and 4 or 3 -- the settings need four lines
             if t > 1 then
                 columns = columnsFor(rows[t])
                 lines = math.max(lines, layout(sheets[t], rows[t], columns))
@@ -600,6 +618,7 @@ local function buildWindow()
         turn(showing)
     end
 
+    window.turn = turn
     window:Hide()
     window:HookScript("OnShow", refresh)
     Standard.OneAtATime(window, function() window:Hide() end)
@@ -622,6 +641,41 @@ function Standard.ToggleActions()
 end
 
 Standard.commands.actions = Standard.ToggleActions
+
+-- The window, on its settings.
+function Standard.OpenSettings()
+    if not (window and window:IsShown()) then
+        Standard.ToggleActions()
+    end
+    if window and window:IsShown() then
+        window.turn(1)
+    end
+end
+
+-- A button of our own at the foot of the Game Menu. It is not one of the menu's: adding to those from
+-- an addon can get its other buttons, Logout among them, blocked.
+local function gameMenuButton()
+    if not (GameMenuFrame and GameMenuFrame.Layout) then
+        return
+    end
+    local button = CreateFrame("Button", "StandardGameMenuButton", GameMenuFrame, "MainMenuFrameButtonTemplate")
+    button.ignoreInLayout = true
+    button:SetText("Standard")
+    button:SetPoint("BOTTOM", GameMenuFrame, "BOTTOM", 0, 30)
+    button:SetScript("OnClick", function()
+        if InCombatLockdown() then
+            say("Leave combat first.")
+            return
+        end
+        HideUIPanel(GameMenuFrame)
+        Standard.OpenSettings()
+    end)
+    -- The menu sizes itself to its own buttons each time: then make room for one more.
+    hooksecurefunc(GameMenuFrame, "Layout", function(self)
+        self:SetHeight(self:GetHeight() + 44)
+    end)
+end
+gameMenuButton()
 
 -- The way in: a button on the edge of the minimap.
 local function minimapButton()

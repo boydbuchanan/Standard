@@ -1,7 +1,10 @@
 -- Standard: the anchor addon.
--- Owns the Big / Compact interface size and the saved settings the other addons read.
+-- Owns the two display choices and the saved settings the other addons read:
+--   * Compact / Big: the size of the interface.
+--   * All / Active: all four controller clusters, or only the one being held.
+-- Large is Big with Active; Small is Compact with All.
 --
--- Compact is your own UI scale, unchanged. Big is that times a size factor. The whole interface is
+-- Compact and Big are each your own UI scale times a percentage of their own. The whole interface is
 -- scaled as one piece through UIParent, only out of combat, with no animation. Nothing is written
 -- to the game's settings, so disabling the addon puts everything back.
 --
@@ -21,13 +24,18 @@ local ADDON = ...
 local Standard = {}
 _G.Standard = Standard
 
-Standard.version = "0.26" -- keep in step with Standard.toc
+Standard.version = "0.27" -- keep in step with Standard.toc
 Standard.commands = {}   -- other files in this addon add "/std <word>" commands here
 
 local MODES = { big = "Big", compact = "Compact" }
 local DEFAULT_MODE = "compact"      -- changes nothing, so installing the addon is safe
-local DEFAULT_BIG_SIZE = 1.25
-local MIN_SIZE, MAX_SIZE = 0.8, 1.5
+-- Each mode's size: what it starts at and how far it goes. In tenths, shown as percentages.
+local SIZES = {
+    compact = { key = "compactSize", default = 1, min = 0.8, max = 1.1 },
+    big = { key = "bigSize", default = 1.5, min = 1.1, max = 1.5 },
+}
+local VIEWS = { all = "All", active = "Active" }
+local PRESETS = { large = { "big", "active" }, small = { "compact", "all" } }
 local CLOSE = 0.0005                -- scales closer than this are the same
 
 local db
@@ -39,8 +47,14 @@ local function say(text)
     print("|cff33ccffStandard|r " .. text)
 end
 
-local function validSize(size)
-    return size ~= nil and size >= MIN_SIZE and size <= MAX_SIZE
+-- The nearest tenth, if the mode allows it.
+local function validSize(mode, size)
+    local range = SIZES[mode]
+    if not size or not range then
+        return nil
+    end
+    size = math.floor(size * 10 + 0.5) / 10
+    return size >= range.min and size <= range.max and size or nil
 end
 
 local function apply()
@@ -52,10 +66,7 @@ local function apply()
     if not appliedScale or math.abs(current - appliedScale) > CLOSE then
         baseScale = current
     end
-    local target = baseScale
-    if db.mode == "big" then
-        target = baseScale * db.bigSize
-    end
+    local target = baseScale * db[SIZES[db.mode].key]
     if math.abs(current - target) > CLOSE then
         UIParent:SetScale(target)
     end
@@ -72,8 +83,14 @@ function Standard.IsBig()
     return Standard.GetMode() == "big"
 end
 
-function Standard.GetBigSize()
-    return db and db.bigSize or DEFAULT_BIG_SIZE
+-- mode: "compact" or "big"; the one in use if not said.
+function Standard.GetSize(mode)
+    local range = SIZES[mode or Standard.GetMode()]
+    return db and db[range.key] or range.default
+end
+
+function Standard.GetView()
+    return db and db.view or "all"
 end
 
 -- Returns true if the mode was accepted. In combat the size changes when combat ends.
@@ -94,14 +111,36 @@ function Standard.SetMode(mode)
     return true
 end
 
-function Standard.SetBigSize(size)
-    size = tonumber(size)
-    if not db or not validSize(size) then
+-- Returns true if that mode allows the size (1 is 100%).
+function Standard.SetSize(mode, size)
+    size = validSize(mode, tonumber(size))
+    if not db or not size then
         return false
     end
-    db.bigSize = size
+    db[SIZES[mode].key] = size
     apply()
     return true
+end
+
+function Standard.SetView(view)
+    if not db or not VIEWS[view] then
+        return false
+    end
+    db.view = view
+    if Standard.ViewChanged then
+        Standard.ViewChanged() -- Bars.lua
+    end
+    return true
+end
+
+-- "large" or "small": size and view together.
+function Standard.SetPreset(name)
+    local preset = PRESETS[name]
+    if not preset then
+        return false
+    end
+    Standard.SetMode(preset[1])
+    return Standard.SetView(preset[2])
 end
 
 -- fn(mode) is called whenever Big / Compact changes. That can happen during combat, so it must not
@@ -128,11 +167,17 @@ SlashCmdList["STANDARD"] = function(msg)
     end
     if MODES[cmd] then
         changed = Standard.SetMode(cmd)
-    elseif cmd == "size" then
-        changed = Standard.SetBigSize(arg)
+    elseif VIEWS[cmd] then
+        Standard.SetView(cmd)
+    elseif PRESETS[cmd] then
+        changed = Standard.SetPreset(cmd)
+    elseif cmd == "size" then -- a percentage, for the mode in use
+        changed = Standard.SetSize(db.mode, (tonumber((arg:gsub("%%", ""))) or 0) / 100)
     end
-    say("Mode: " .. MODES[db.mode] .. ", Big size: " .. db.bigSize
-        .. "   (/std big | compact | size " .. MIN_SIZE .. " to " .. MAX_SIZE .. " | keys | bars | actions)")
+    local range = SIZES[db.mode]
+    say(MODES[db.mode] .. " at " .. math.floor(db[range.key] * 100 + 0.5) .. "%, bars " .. VIEWS[db.view]
+        .. "   (/std large | small | big | compact | all | active | size " .. range.min * 100 .. " to "
+        .. range.max * 100 .. " | layout | keys | bars | actions)")
     if changed and InCombatLockdown() then
         say("The size will change after combat.")
     end
@@ -146,8 +191,14 @@ local function load()
     if not MODES[db.mode] then
         db.mode = DEFAULT_MODE
     end
-    if not validSize(tonumber(db.bigSize)) then
-        db.bigSize = DEFAULT_BIG_SIZE
+    if not VIEWS[db.view] then
+        db.view = "all"
+    end
+    -- Sizes saved before each mode had its own start again from the new defaults.
+    local old = db.sizes ~= 2
+    db.sizes = 2
+    for mode, range in pairs(SIZES) do
+        db[range.key] = not old and validSize(mode, tonumber(db[range.key])) or range.default
     end
     -- Settings left over from the versions that resized other things.
     for _, key in ipairs({ "scaling", "barScale", "barCombat", "combatGrow", "combatMode", "barReport" }) do

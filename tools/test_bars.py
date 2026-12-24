@@ -1,4 +1,4 @@
-"""Runs Standard/Core.lua and Bars.lua in Lua 5.1 against a small stand-in for the game.
+"""Runs Standard/Core.lua, Layout.lua, Clusters.lua and Bars.lua in Lua 5.1 against a small stand-in for the game.
 
 Run from the project folder:  python tools/test_bars.py
 The stand-in for the game's own frames has no SetScale, SetPoint, Show or Hide, so using one of
@@ -10,7 +10,7 @@ from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
 root = Path(__file__).resolve().parent.parent
-sources = [(name, (root / "Standard" / name).read_text(encoding="utf-8")) for name in ("Core.lua", "Bars.lua")]
+sources = [(name, (root / "Standard" / name).read_text(encoding="utf-8")) for name in ("Core.lua", "Layout.lua", "Clusters.lua", "Bars.lua")]
 
 STUBS = r"""
 printed = {}
@@ -29,7 +29,11 @@ local function widget()
     local w = { shown = true }
     w.SetDesaturated = nothing
     w.SetPoint, w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing, nothing
-    w.SetColorTexture = nothing
+    w.SetColorTexture, w.ClearAllPoints, w.SetSwipeTexture = nothing, nothing, nothing
+    w.masks = {}
+    function w:AddMaskTexture(m) self.masks[m] = true end
+    function w:RemoveMaskTexture(m) self.masks[m] = nil end
+    function w:SetAlpha(a) self.alpha = a end
     function w:SetTexture(t) self.texture = t end
     function w:SetAtlas(a) self.atlas = a end
     function w:SetText(t) self.value = t end
@@ -62,7 +66,10 @@ function CreateFrame(kind, name, parent, template)
         return t
     end
     function f:CreateFontString() local t = widget() self.strings[#self.strings + 1] = t return t end
-    f.SetFrameStrata, f.SetFrameLevel, f.SetSize, f.RegisterForClicks = nothing, nothing, nothing, nothing
+    f.SetFrameStrata, f.SetSize, f.RegisterForClicks = nothing, nothing, nothing
+    function f:SetFrameLevel(l) self.level = l end
+    function f:SetScale(s) self.scale = s end
+    function f:CreateMaskTexture() return widget() end
     frames[#frames + 1] = f
     return f
 end
@@ -101,6 +108,59 @@ local function hotKey()
     function k:GetVertexColor() return self.red, self.green, 0.6 end
     return k
 end
+
+local function actionButton(left, bottom)
+    local b = gameFrame(true, nil, left, bottom, { HotKey = hotKey() })
+    b.icon, b.cooldown, b.SlotArt, b.SlotBackground = widget(), widget(), widget(), widget()
+    b.container, b.level, b.alpha, b.scale = {}, 3, 1, 1
+    local normal, pushed = widget(), widget()
+    function b:GetParent() return self.container end
+    function b:GetFrameLevel() return self.level end
+    function b:SetNormalAtlas(a) self.normal = a end
+    function b:SetPushedAtlas(a) self.pushed = a end
+    function b:GetNormalTexture() return normal end
+    function b:GetPushedTexture() return pushed end
+    function b:CreateTexture() return widget() end
+    function b:CreateMaskTexture() return widget() end
+    function b:UpdateButtonArt() self.normal = "UI-HUD-ActionBar-IconFrame" end
+    return b
+end
+function hooksecurefunc(target, name, fn)
+    local old = target[name]
+    target[name] = function(...) old(...) fn(...) end
+end
+function CopyTable(t)
+    local copy = {}
+    for k, v in pairs(t) do copy[k] = type(v) == "table" and CopyTable(v) or v end
+    return copy
+end
+function newtable(...) return { ... } end
+-- Runs a secure snippet that moves frames, as the game would.
+function runSnippet(f, code)
+    local function handleOf(frame)
+        local h = { frame = frame }
+        function h:ClearAllPoints() frame.placed = nil end
+        -- As the game has it: only our protected frames, or the parent, can be anchored to.
+        function h:SetPoint(_, to, _, x, y)
+            if to == "$parent" then
+                frame.placed = { frame:GetParent(), x, y }
+            else
+                assert(to.frame.template and to.frame.template:find("^Secure"), "Invalid relative frame handle")
+                frame.placed = { to.frame, x, y }
+            end
+        end
+        function h:SetScale(s) frame.scale = s end
+        function h:SetFrameLevel(l) frame.level = l end
+        function h:SetAlpha(a) frame.alpha = a end
+        return h
+    end
+    local me = {}
+    function me:GetAttribute(k) return f.attributes[k] end
+    function me:GetFrameRef(label) local to = f.refs[label] return to and handleOf(to) end
+    function me:RunAttribute(name) runSnippet(f, f.attributes[name]) end
+    assert(loadstring("local self = ...\n" .. code))(me)
+end
+SecureHandlerExecute = runSnippet
 
 microButton, bagSlot = gameFrame(true), gameFrame(true)
 MainMenuMicroButton = gameFrame(true)
@@ -145,12 +205,8 @@ MainActionBar.HorizontalDividersPool = { EnumerateActive = function()
     return function() i = i + 1 return dividers[i] end
 end }
 for _, prefix in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton" }) do
-    for n = 1, 12 do _G[prefix .. n] = gameFrame(true, nil, 0, 0, { HotKey = hotKey() }) end
+    for n = 1, 12 do _G[prefix .. n] = actionButton() end
 end
-ActionButton1 = gameFrame(true, nil, 200, 12, { HotKey = hotKey() })
-ActionButton12 = gameFrame(true, nil, 700, 12, { HotKey = hotKey() })
-MultiBarBottomRightButton1 = gameFrame(true, nil, 800, 72, { HotKey = hotKey() })
-MultiBarBottomLeftButton1 = gameFrame(true, nil, 222, 72, { HotKey = hotKey() })
 
 binds = { ["1"] = "ACTIONBUTTON1", ["ALT-1"] = "MULTIACTIONBAR1BUTTON1", ["BUTTON4"] = "ACTIONBUTTON12",
           ["CTRL-1"] = "BONUSACTIONBUTTON1", ["SHIFT-BUTTON3"] = "PINGATTACK",
@@ -223,8 +279,7 @@ function GetActionBarToggles() return unpack(toggles) end
 function SetActionBarToggles(...) toggles = { ... } end
 
 Enum = { SoftTargetEnableFlags = { Gamepad = 1, Any = 3 }, InputDeviceInterfaceType = { Mkb = 0, Gamepad = 1 },
-         EditModeSystem = { ActionBar = 0, StatusTrackingBar = 1, SwingTimer = 2, CastBar = 3, MainActionBarEndCap = 4 },
-         EditModeMainActionBarEndCapSystemIndices = { EndCapLeft = 1, EndCapRight = 2 }, EditModeLayoutType = { Preset = 0, Account = 1 },
+         EditModeLayoutType = { Preset = 0, Account = 1 },
          EditModeActionBarSetting = { Orientation = 0, NumRows = 1, IconSize = 3, IconPadding = 4 },
          ActionBarOrientation = { Horizontal = 0, Vertical = 1 } }
 style = 0
@@ -232,10 +287,8 @@ EditModeManagerFrame = { layoutInfo = {}, IsShown = function() return false end 
 C_InputInterfaceStyle = { GetCurrentStyle = function() return style end }
 
 -- Edit Mode: two built-in layouts, then the saved ones. The player starts on a built-in one.
-local function other(kind, index)
-    local names = { status = "StatusTrackingBar", swing = "SwingTimer", cast = "CastBar", cap = "MainActionBarEndCap" }
-    return { system = Enum.EditModeSystem[names[kind]],
-        systemIndex = index, settings = {}, anchorInfo = {}, isInDefaultPosition = true }
+local function other(system, index)
+    return { system = system, systemIndex = index, settings = {}, anchorInfo = {}, isInDefaultPosition = true }
 end
 local function actionBar(index, settings)
     return { system = 0, systemIndex = index, settings = settings or {}, anchorInfo = {}, isInDefaultPosition = true }
@@ -243,8 +296,8 @@ end
 local function layout(name, kind)
     return { layoutName = name, layoutType = kind, systems = {
         actionBar(1, { { setting = 3, value = 7 } }), actionBar(2), actionBar(11), actionBar(12),
-        other("status", 1), other("status", 2), other("swing", 1), other("swing", 2), other("swing", 3),
-        other("cast"), other("cap", 1), other("cap", 2),
+        other(15, 1), other(29, 1), other(29, 2), other(29, 3), other(1), other(25),
+        other(26, 1), other(26, 2), other(3, 1), other(3, 2), other(3, 8),
         actionBar(3, { { setting = 3, value = 7 } }),
         actionBar(4, { { setting = 0, value = 1 }, { setting = 3, value = 5 } }),
     } }
@@ -314,13 +367,24 @@ def outlined(g):
 
 def covered(g):
     return sorted(button_of(g, f.covered) for f in g.frames.values()
-                  if f.covered is not None and f.shown and f.template is None)
+                  if f.covered is not None and f.shown and f.template is None and button_of(g, f.covered))
 
 
 def click_buttons(g):
     """Our secure buttons on top of the icons, by the game button they sit on."""
     return {button_of(g, f.covered): f for f in g.frames.values()
             if f.covered is not None and f.template == "SecureActionButtonTemplate"}
+
+
+def backdrops(g):
+    """Which clusters have the dark backdrop showing."""
+    found = []
+    for f in g.frames.values():
+        if f.textures is not None and f.shown:
+            for texture in f.textures.values():
+                if texture.atlas == "gamepad-actionbar-focus-bg-section":
+                    found.append(f)
+    return found
 
 
 def clickable(g):
@@ -548,16 +612,13 @@ check("our own buttons are offered for dragging",
       == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy"]
       and all(len(b.body) <= 255 for b in g.Standard.playButtons.values()))
 side = {t.strings[1].value: (t.anchor, t.corner) for t in tags(g)}
-check("tags on the outer sides: left of the left bar, right of the right bars",
+check("each tag sits under its own cluster, by the Select button",
       [(button_of(g, side[n][0]), side[n][1]) for n in ("Shift", "Alt", "Shift+Alt")]
-      == [("MultiBarBottomLeftButton1", "RIGHT"), ("MultiBarBottomRightButton12", "LEFT"),
-          ("MultiBarRightButton12", "LEFT")])
-check("each lit button wears the same glow as the grid menus",
-      all(g.glowing[f] for f in g.frames.values() if f.anchor is not None and f.shown and f.icon is not None))
-
+      == [(p + "11", "TOP") for p in PREFIXES[1:]])
+check("the held cluster, and only it, has the dark backdrop", len(backdrops(g)) == 1)
 lua.execute("Standard.focused = true")
 ticker.scripts.OnUpdate(ticker, 0.25)
-check("with the D-pad in a window, no bar is lit", outlined(g) == [])
+check("with the D-pad in a window, no bar is lit", outlined(g) == [] and backdrops(g) == [])
 g.shift = True
 fire("MODIFIER_STATE_CHANGED")
 check("but a held trigger still lights its bar", outlined(g) == bar("MultiBarBottomLeftButton"))
@@ -568,7 +629,7 @@ check("Focus.lua is told what Cancel is", g.Standard.cancel.command == f"CLICK {
       and g.rawequal(g.Standard.cancel.click, click_buttons(g)["ActionButton7"]))
 
 # Keys 5 and 6 (and X, Y).
-drivers = [(f, c) for f, c in g.drivers.items()]
+drivers = [(f, c) for f, c in g.drivers.items() if f.name != "StandardClusters"]
 check("two secure switches", len(drivers) == 2 and all(f.driven == "use" for f, _ in drivers))
 five = [f for f, c in drivers if "@softenemy" in c][0]
 six = [f for f, c in drivers if "@softinteract" in c][0]
@@ -660,7 +721,7 @@ check("bars off puts the game's bars and labels back",
 slash("bars on")
 check("bars on again", g.BagsBar.alpha == 0 and covered(g) == COVERS)
 slash("big")
-check("Big / Compact still works", abs(g.UIParent.scale - 0.8) < 1e-6)
+check("Big / Compact still works", abs(g.UIParent.scale - 0.96) < 1e-6)
 g.MainActionBar.visible = False
 ticker.scripts.OnUpdate(ticker, 0.25)
 check("covers go with their bar", "ActionButton5" not in covered(g) and "MultiBarBottomLeftButton11" in covered(g))
@@ -690,32 +751,34 @@ g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
 check("applied when combat ends", g.BagsBar.alpha == 1)
 
-# The bars: arranged at login, once, with nothing to press.
+# The screen layout: given at login, once, with nothing to press.
 def anchors(made):
     return {(e.system, e.systemIndex): (e.anchorInfo.point, e.anchorInfo.relativeTo, e.anchorInfo.relativePoint,
                                          e.anchorInfo.offsetX, e.anchorInfo.offsetY)
             for e in made.systems.values() if not e.isInDefaultPosition}
 
 
+def settings_of(made, system, index):
+    entry = [e for e in made.systems.values() if e.system == system and e.systemIndex == index][0]
+    return {e.setting: e.value for e in entry.settings.values()}
+
+
 lua, g, fire = load_addon()
 made = g.wrote.layouts[4]
-check("on a built-in layout: our own copy is made and chosen, with no button and no reload",
+check("on a built-in layout: our own copy is made and chosen, with no reload",
       len(g.wrote.layouts) == 4 and made.layoutName == "Standard" and made.layoutType == 1
-      and g.wrote.activeLayout == 4 and g.added == 4 and g.reloads == 0
-      and not [f for f in ours(g, kind="Button") if any(s.value and "line up" in s.value for s in f.strings.values())])
+      and g.wrote.activeLayout == 4 and g.added == 4 and g.reloads == 0)
 at = anchors(made)
-xp = "MainStatusTrackingBarContainer"
-check("the XP bar is in the middle", at[(1, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 50.4))
-check("bars 2 and 3 sit on its two ends, and 1 and 4 hang under them",
-      [at[(0, i)] for i in (2, 3, 1, 4)] == [("BOTTOMLEFT", xp, "TOPLEFT", 0, 4),
-                                             ("BOTTOMRIGHT", xp, "TOPRIGHT", 0, 4),
-                                             ("TOPLEFT", xp, "BOTTOMLEFT", 0, -4),
-                                             ("TOPRIGHT", xp, "BOTTOMRIGHT", 0, -4)])
-check("with the pet and stance bars, swing timers, cast bar and gryphons round them",
-      all(k in at for k in ((0, 11), (0, 12), (2, 1), (2, 2), (2, 3), (3, None), (4, 1), (4, 2))))
-four = [e for e in made.systems.values() if e.system == 0 and e.systemIndex == 4][0]
-values = {e.setting: e.value for e in four.settings.values()}
-check("bar 4 is one row", values[0] == 0 and values[1] == 1)
+check("the four bars are where the clusters go: two at the sides, one over the other in the middle",
+      [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 194), (-300, 104), (300, 104), (0, 64)])
+check("player and target are level", at[(3, 1)][4] == at[(3, 2)][4] == -174
+      and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOPRIGHT"))
+check("the pet frame hangs under the player", at[(3, 8)][1] == "PlayerFrame")
+check("stance, pet and totem bars share one spot", at[(0, 11)] == at[(0, 12)] == at[(25, None)])
+check("the gryphons are in the bottom corners",
+      (at[(26, 1)][0], at[(26, 2)][0]) == ("BOTTOMLEFT", "BOTTOMRIGHT") and at[(26, 1)][3:] == (0, 0))
+check("each bar is two rows", all(settings_of(made, 0, i)[1] == 2 and settings_of(made, 0, i)[0] == 0
+                                  for i in (1, 2, 3, 4)))
 g.wrote, g.added, g.activated = None, None, None
 g.activeLayout = 1
 fire("PLAYER_ENTERING_WORLD")
@@ -727,30 +790,112 @@ g.EditModeManagerFrame.layoutInfo = lua.table_from({})
 fire("EDIT_MODE_LAYOUTS_UPDATED")
 check("and it happens once they are read", g.wrote is not None and g.added == 4)
 
-# Another character: the layout already arranged is chosen, not made again.
-lua, g, fire = load_addon(before='do local mine = stored[1] mine.layoutName = "Mine" '
-                                 'for _, e in ipairs(mine.systems) do e.isInDefaultPosition = false end end')
-check("a layout you arranged is chosen as it is", g.activated == 3 and g.wrote is None and g.added is None)
 lua, g, fire = load_addon(before='activeLayout = 3')
-check("and one of your own in use is never touched", g.wrote is None and g.activated is None and g.added is None)
+check("a layout of your own is never changed unasked",
+      g.wrote is None and g.activated is None and g.added is None)
+g.SlashCmdList["STANDARD"]("layout")
+check("asked for, ours is made beside it", g.added == 4 and g.wrote.activeLayout == 4
+      and len(anchors(g.wrote.layouts[3])) == 0)
 lua, g, fire = load_addon(before='stored[1].layoutName = "Standard"')
-check("an older Standard layout is brought up to the arrangement, not doubled",
+check("an older Standard layout is brought up to date, not doubled",
       len(g.wrote.layouts) == 3 and g.wrote.activeLayout == 3 and g.activated == 3 and g.added is None
-      and (1, 1) in anchors(g.wrote.layouts[3]))
+      and (0, 1) in anchors(g.wrote.layouts[3]))
+lua, g, fire = load_addon(before='stored[1].layoutName = "Standard" activeLayout = 3 '
+                                 'StandardDB = { arranged = { Tester = true } }')
+check("also for a character that had the last version", g.activated == 3 and (3, 1) in anchors(g.wrote.layouts[3]))
 
 lua, g, fire = load_addon(before='toggles = { true, false, false, true, false, false, false }')
 check("bars 2-4 switched off are turned on, others left alone, and a reload suggested",
       list(g.toggles.values()) == [True, True, True, True, False, False, False] and g.reloads == 0
       and any("/reload" in line for line in g.printed.values()))
 
+# The clusters.
 lua, g, fire = load_addon()
-g.MainActionBar.BorderArt.alpha, g.dividers[2].alpha = 1, 1
 ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
+slash = g.SlashCmdList["STANDARD"]
+handler = ours(g, name="StandardClusters")[0]
+
+
+def placed(name):
+    spot = g[name].placed
+    return (spot[1], spot[2], spot[3]) if spot is not None else None
+
+
+def is_on(name, bar_name, x, y):
+    spot = placed(name)
+    if spot is None or spot[1:] != (x, y):
+        return False
+    anchored = ours(g, name=spot[0].name)
+    return len(anchored) == 1 and g.rawequal(anchored[0].anchor, g[bar_name])
+
+
+def hold(layer, shift=False, alt=False):
+    g.shift, g.alt = shift, alt
+    handler.attributes["state-layer"] = str(layer)
+    g.runSnippet(handler, handler.attributes["_onstate-layer"])
+    fire("MODIFIER_STATE_CHANGED")
+
+
+check("the buttons are clear of bar 1, which takes the mouse",
+      min(g.ActionButton1.level, g.MultiBarBottomLeftButton1.level) > 50)
+check("each cluster sits on its own bar: cross, faces, shoulders, Select and Start",
+      all(is_on(p + str(n), b, x, y) for p, b in zip(PREFIXES, ("MainActionBar", "MultiBarBottomLeft",
+                                                             "MultiBarBottomRight", "MultiBarRight"))
+          for n, x, y in ((1, -131, 0), (2, -82, 26), (4, -82, -26), (6, 82, 26), (10, 140, 66), (12, 23, -48))))
+check("the trigger snippet follows both triggers", "[mod:shift,mod:alt] 4" in g.drivers[handler])
+check("the one not needing a trigger is full size, the others smaller",
+      (g.ActionButton1.scale, g.MultiBarBottomLeftButton1.scale) == (1, 0.8) and g.ActionButton1.alpha == 1)
+check("face buttons are round, the rest square",
+      "circleslot" in g.ActionButton5.normal and "squareslot" in g.ActionButton1.normal
+      and "squareslot" in g.ActionButton9.normal and len(dict(g.ActionButton5.icon.masks)) == 1)
+g.ActionButton5.UpdateButtonArt(g.ActionButton5)
+check("and stay so when the game redraws them", "circleslot" in g.ActionButton5.normal)
+hold(2, shift=True)
+check("holding the left trigger grows its cluster, in front",
+      (g.ActionButton1.scale, g.MultiBarBottomLeftButton1.scale) == (0.8, 1)
+      and g.MultiBarBottomLeftButton1.level > g.ActionButton1.level)
+hold(1)
+
+slash("active")
+fire("MODIFIER_STATE_CHANGED")
+check("Active: every cluster is in bar 4's spot, only one to be seen",
+      is_on("ActionButton1", "MultiBarRight", -131, 0) and is_on("MultiBarBottomLeftButton1", "MultiBarRight", -131, 0)
+      and (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha, g.ActionButton1.scale) == (1, 0, 1))
+check("with only its covers and labels", covered(g) == sorted(n for n in COVERS if n.startswith("ActionButton"))
+      and sorted(n for n, f in labels(g).items() if f.shown) == bar("ActionButton") and backdrops(g) == [])
+clicks = click_buttons(g)
+check("the hidden clusters' click catchers lie underneath",
+      clicks["ActionButton12"].level > g.ActionButton12.level > clicks["MultiBarBottomLeftButton12"].level)
+hold(2, shift=True)
+check("a trigger swaps which is seen",
+      (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (0, 1)
+      and sorted(n for n, f in labels(g).items() if f.shown) == bar("MultiBarBottomLeftButton")
+      and clicks["MultiBarBottomLeftButton12"].level > g.MultiBarBottomLeftButton12.level)
+hold(1)
+
+slash("small")
+check("Small: all four, compact", (g.StandardDB.view, g.StandardDB.mode) == ("all", "compact")
+      and g.MultiBarBottomLeftButton1.alpha == 1 and is_on("MultiBarBottomLeftButton1", "MultiBarBottomLeft", -131, 0))
+slash("large")
+check("Large: the one in use, big", (g.StandardDB.view, g.StandardDB.mode) == ("active", "big")
+      and abs(g.UIParent.scale - 0.96) < 1e-6 and g.MultiBarBottomLeftButton1.alpha == 0)
+g.inCombat = True
+slash("all")
+check("in a fight the clusters are not moved", is_on("ActionButton1", "MultiBarRight", -131, 0))
+g.inCombat = False
+fire("PLAYER_REGEN_ENABLED")
+check("and follow when it ends", is_on("ActionButton1", "MainActionBar", -131, 0))
+
+g.MainActionBar.BorderArt.alpha, g.dividers[2].alpha = 1, 1
 ticker.scripts.OnUpdate(ticker, 0.25)
 check("bar 1's own frame and dividers are seen through, as they come",
       (g.MainActionBar.BorderArt.alpha, g.dividers[1].alpha, g.dividers[2].alpha) == (0, 0, 0))
-g.SlashCmdList["STANDARD"]("bars off")
-check("bars off puts them back", (g.MainActionBar.BorderArt.alpha, g.dividers[1].alpha) == (1, 1))
+slash("bars off")
+check("bars off puts the frame back", (g.MainActionBar.BorderArt.alpha, g.dividers[1].alpha) == (1, 1))
+check("and the buttons in the game's own places and looks",
+      g.ActionButton5.placed[1] is not None and g.rawequal(g.ActionButton5.placed[1], g.ActionButton5.container)
+      and (g.ActionButton5.scale, g.ActionButton5.alpha, g.ActionButton5.level) == (1, 1, 3)
+      and g.ActionButton5.normal == "UI-HUD-ActionBar-IconFrame" and len(dict(g.ActionButton5.icon.masks)) == 0)
 
 # Set up by an older version: the saved backup does not list the newer keys yet.
 lua, g, fire = load_addon(before='StandardDB = { keyBackup = { account = { keys = { ["1"] = "ACTIONBUTTON1" }, '

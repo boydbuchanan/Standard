@@ -1,13 +1,15 @@
 ## Interface: 16001
 ## Title: Standard
 ## Notes: One setup for keyboard and controller: action bars, menus on Start, consumables, pet and class menus, Big / Compact.
-## Version: 0.26
+## Version: 0.27
 ## Category: Interface
 ## SavedVariables: StandardDB
 ## DefaultState: enabled
 
 Core.lua
 Window.lua
+Layout.lua
+Clusters.lua
 Bars.lua
 Focus.lua
 Grid.lua
