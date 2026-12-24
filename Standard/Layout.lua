@@ -6,7 +6,7 @@ local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 4 -- raise this when a layout changes, and it is written again
+local VERSION = 5 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
@@ -114,10 +114,10 @@ local ACTIVE = {
     { 15, 1, "BOTTOM", "BOTTOM", 0, 0, set = { [3] = 10 } },
     { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = SWING },
     { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerRangedFrame", set = SWING },
-    { 29, 3, "LEFT", "LEFT", 148.9, 24.5, set = SWING },
-    { 1, nil, "LEFT", "LEFT", 148.9, 71.9, set = { [0] = 0, [1] = 0, [2] = 1 } },
-    { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 0, [16] = 2 } },
-    { 3, 8, "TOPRIGHT", "BOTTOMRIGHT", -17.8, 18.6, to = "PlayerFrame", set = { [16] = 0 } },
+    { 29, 3, "LEFT", "RIGHT", -17.8, 13.2, to = "PlayerFrame", set = SWING },
+    { 3, 1, "TOPLEFT", "TOPLEFT", 102.2, -166.6, set = { [1] = 1, [16] = 2 } },
+    { 3, 8, "TOPLEFT", "TOPLEFT", 120, -385, set = { [16] = 0 } },
+    { 6, 1, "BOTTOMLEFT", "TOPLEFT", 21.8, -13.4, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } },
     { 13, nil, "LEFT", "LEFT", 0, -211.3, set = { [0] = 0, [1] = 0, [2] = 6 } },
 }
 
