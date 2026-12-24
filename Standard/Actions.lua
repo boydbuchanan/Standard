@@ -531,6 +531,11 @@ local function settings(sheet)
     button("Put mine back", 168, TOP + 228, 140, function() Standard.commands.keys("undo") end)
     button("Our screen layout", 316, TOP + 228, 140, function() Standard.commands.layout() end)
 
+    -- The one chosen of each pair is greyed, and the controller's glow can still go onto it.
+    for _, choice in ipairs({ compact, big, rows, pads, all, active }) do
+        choice.standardChoice = true
+    end
+
     function refresh()
         compact:SetEnabled(Standard.IsBig())
         big:SetEnabled(not Standard.IsBig())

@@ -1247,6 +1247,8 @@ steps[0].scripts.OnClick(steps[0])
 check("Compact has its own, and both read as percentages",
       abs(g.small - 0.9) < 1e-9 and sorted(shown_text()) == ["140%", "90%"])
 press("Active")
+check("the chosen of a pair is greyed but still one the glow can reach",
+      all(buttons[name].standardChoice for name in ("All", "Active", "Bars", "Pads", "Compact", "Big")))
 check("All and Active", g.view == "active" and buttons["Active"].enabled is False and buttons["All"].enabled is True)
 check("drawn as Pads to start with", buttons["Pads"].enabled is False and buttons["Bars"].enabled is True)
 press("Bars")

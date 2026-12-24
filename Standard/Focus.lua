@@ -150,7 +150,8 @@ local function collect(frame, found, close)
     if frame:IsForbidden() or not frame:IsShown() then
         return
     end
-    if frame ~= close and frame:IsObjectType("Button") and frame:IsVisible() and frame:IsEnabled()
+    if frame ~= close and frame:IsObjectType("Button") and frame:IsVisible()
+        and (frame:IsEnabled() or frame.standardChoice) -- ours: greyed there says "chosen", not "no"
         and frame:IsMouseEnabled() and frame:GetScript("OnClick") and frame:GetCenter() then
         found[#found + 1] = frame
     end

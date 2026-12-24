@@ -278,6 +278,13 @@ tick()
 check("a button greyed out by being pressed: the glow stays by it", name() == "Small")
 g.large.disabled = False
 tick()
+g.small.standardChoice, g.small.disabled = True, True
+tick()
+press("PADDLEFT")
+press("PADDRIGHT")
+check("our chosen option is greyed, and the glow still goes onto it", name() == "Small")
+g.small.standardChoice, g.small.disabled = None, False
+tick()
 press("PADDDOWN")
 check("down to a square", name() == "Square")
 check("the bars cannot be reached with nothing picked up", len(g.barButtons) == 1 and len(g.asked) == 0)
