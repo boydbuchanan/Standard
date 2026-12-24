@@ -777,10 +777,10 @@ check("on a built-in layout: our own copy is made and chosen, with no reload",
       and g.wrote.activeLayout == 4 and g.added == 4 and g.reloads == 0)
 at = anchors(made)
 check("the four bars are where the clusters go: two at the sides, one over the other in the middle",
-      [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 194), (-300, 104), (300, 104), (0, 64)])
+      [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 223), (-300, 104), (300, 104), (0, 104)])
 check("player and target are level", at[(3, 1)][4] == at[(3, 2)][4] == -174
       and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOPRIGHT"))
-check("the pet frame hangs under the player", at[(3, 8)][1] == "PlayerFrame")
+check("the pet frame and cast bar are where each layout has them", at[(3, 8)][:3] == ("TOPLEFT", "UIParent", "TOPLEFT") and at[(1, None)][1] == "PetFrame")
 check("stance, pet and totem bars share one spot", at[(0, 11)] == at[(0, 12)] == at[(25, None)])
 check("the gryphons are in the bottom corners",
       (at[(26, 1)][0], at[(26, 2)][0]) == ("BOTTOMLEFT", "BOTTOMRIGHT") and at[(26, 1)][3:] == (0, 0))
@@ -966,8 +966,10 @@ active = [s for s in g.stored.values() if s.layoutName == "Standard Active"]
 moved = anchors(active[0]) if active else {}
 check("with a layout of its own, chosen: the XP bar at the very bottom and bar 1 over it",
       len(active) == 1 and g.stored[g.activeLayout - 2].layoutName == "Standard Active"
-      and moved[(0, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 32)
-      and moved[(15, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 8))
+      and moved[(0, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 22)
+      and moved[(15, 1)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 0))
+check("with the class bars in one spot above it",
+      moved[(0, 11)] == moved[(0, 12)] == moved[(25, None)] == ("BOTTOM", "UIParent", "BOTTOM", 0, 71))
 
 g.editorOpen = True
 g.editorHooks["OnShow"](g.EditModeManagerFrame)

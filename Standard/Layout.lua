@@ -1,16 +1,16 @@
 -- Standard: the screen layouts everyone gets: Action Pads, Action Bars, and Action Bars in Active.
--- Arranged by hand in Edit Mode, then tidied: player and target level, the class bars in one spot, the
--- gryphons in the corners. Only the saved Edit Mode layouts are written; the game does all the moving.
+-- Arranged by hand in Edit Mode, then tidied: things a hair off centre or level are put there, and the
+-- class bars share one spot. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 3 -- raise this when a layout changes, and it is written again
+local VERSION = 4 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
-local COMMON = { -- the same in both
+local COMMON = { -- the same in all three, unless one says otherwise below
     { 0, 5, "RIGHT", "RIGHT", -5, -77, default = true, set = { [0] = 1, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 6, "TOP", "CENTER", 0, 0, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 7, "TOP", "CENTER", 0, -50, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
@@ -79,34 +79,66 @@ local KINDS = {
     },
     -- Each bar is the middle of its pad (Clusters.lua draws them).
     pads = {
-        { 0, 1, "BOTTOM", "BOTTOM", 0, 194, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
+        { 0, 1, "BOTTOM", "BOTTOM", 0, 223, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
         { 0, 2, "BOTTOM", "BOTTOM", -300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
         { 0, 3, "BOTTOM", "BOTTOM", 300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-        { 0, 4, "BOTTOM", "BOTTOM", 0, 64, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-        { 0, 11, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
-        { 0, 12, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
-        { 0, 13, "BOTTOM", "BOTTOM", 0, 336, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 0, 4, "BOTTOM", "BOTTOM", 0, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 11, "BOTTOM", "BOTTOM", 0, 30, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+        { 0, 12, "BOTTOM", "BOTTOM", 0, 30, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
+        { 0, 13, "BOTTOM", "BOTTOM", 0, 30, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
         { 15, 1, "BOTTOM", "BOTTOM", 0, 8, set = { [3] = 10 } },
-        { 25, nil, "BOTTOM", "BOTTOM", 0, 336 },
-        { 29, 1, "BOTTOM", "BOTTOM", -108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 2, "BOTTOM", "BOTTOM", 108, 372, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 3, "BOTTOM", "BOTTOM", 0, 390, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 25, nil, "BOTTOM", "BOTTOM", 0, 30 },
+        { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 2, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "TOPLEFT", "TOPLEFT", 149.3, -380.7, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 1, nil, "TOPRIGHT", "BOTTOMRIGHT", -4, 2, to = "PetFrame", set = { [0] = 0, [1] = 0, [2] = 1 } },
+        { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 0, [16] = 0 } },
+        { 3, 4, "TOPLEFT", "TOPLEFT", 25.3, -151.7, set = { [4] = 0, [5] = 0, [6] = 0, [10] = 26, [11] = 8, [12] = 0, [14] = 1, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
+        { 3, 8, "TOPLEFT", "TOPLEFT", 225.2, -256.2, set = { [16] = 0 } },
+        { 13, nil, "BOTTOMLEFT", "BOTTOMLEFT", 125.1, 31.4, set = { [0] = 0, [1] = 0, [2] = 6 } },
     },
 }
--- Active rows: only one is seen, drawn on bar 1. So the XP bar is at the very bottom and bar 1 over
--- it. The others are out of the way up the middle, where Edit Mode can still get at them.
-local MOVED = { ["0:1"] = 32, ["0:2"] = 200, ["0:3"] = 247, ["0:4"] = 294, ["15:1"] = 8 }
-KINDS.active = {}
-for i, row in ipairs(KINDS.bars) do
-    local y = MOVED[row[1] .. ":" .. (row[2] or "")]
-    KINDS.active[i] = y and { row[1], row[2], "BOTTOM", "BOTTOM", 0, y, set = row.set } or row
-end
-Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = KINDS, NAMES, VERSION
-for _, rows in pairs(KINDS) do
-    for _, row in ipairs(COMMON) do
-        rows[#rows + 1] = row
+-- Action Bars in Active, where it differs: one row, drawn on bar 1, over the XP bar at the very
+-- bottom. The other bars are up the middle, out of the way, where Edit Mode can still get at them.
+local BAR = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } -- one row
+local SWING = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 }
+local ACTIVE = {
+    { 0, 1, "BOTTOM", "BOTTOM", 0, 22, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 0, [9] = 1 } },
+    { 0, 2, "BOTTOM", "BOTTOM", 0, 200, set = BAR },
+    { 0, 3, "BOTTOM", "BOTTOM", 0, 247, set = BAR },
+    { 0, 4, "BOTTOM", "BOTTOM", 0, 294, set = BAR },
+    { 0, 11, "BOTTOM", "BOTTOM", 0, 71, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+    { 0, 12, "BOTTOM", "BOTTOM", 0, 71, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
+    { 0, 13, "BOTTOM", "BOTTOM", 0, 71, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+    { 25, nil, "BOTTOM", "BOTTOM", 0, 71 },
+    { 15, 1, "BOTTOM", "BOTTOM", 0, 0, set = { [3] = 10 } },
+    { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = SWING },
+    { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerRangedFrame", set = SWING },
+    { 29, 3, "LEFT", "LEFT", 148.9, 24.5, set = SWING },
+    { 1, nil, "LEFT", "LEFT", 148.9, 71.9, set = { [0] = 0, [1] = 0, [2] = 1 } },
+    { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 0, [16] = 2 } },
+    { 3, 8, "TOPRIGHT", "BOTTOMRIGHT", -17.8, 18.6, to = "PlayerFrame", set = { [16] = 0 } },
+    { 13, nil, "LEFT", "LEFT", 0, -211.3, set = { [0] = 0, [1] = 0, [2] = 6 } },
+}
+
+-- The rows of each list, a later one taking the place of an earlier one for the same thing.
+local function merge(...)
+    local rows, at = {}, {}
+    for _, list in ipairs({ ... }) do
+        for _, row in ipairs(list) do
+            local key = row[1] .. ":" .. (row[2] or "")
+            at[key] = at[key] or #rows + 1
+            rows[at[key]] = row
+        end
     end
+    return rows
 end
+local LAYOUTS = {
+    bars = merge(COMMON, KINDS.bars),
+    active = merge(COMMON, KINDS.bars, ACTIVE),
+    pads = merge(COMMON, KINDS.pads),
+}
+Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = LAYOUTS, NAMES, VERSION
 
 local function say(text)
     print("|cff33ccffStandard|r " .. text)
@@ -190,7 +222,7 @@ function Standard.UseLayout(kind, reset)
     info.activeLayout = index
     if fresh then
         StandardDB.written[name] = VERSION
-        write(layouts[index], KINDS[kind])
+        write(layouts[index], LAYOUTS[kind])
         info.layouts = layouts
         C_EditMode.SaveLayouts(info)
     end
