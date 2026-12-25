@@ -74,6 +74,7 @@ local current, buttons = nil, {}        -- the lit button, and all the window's
 local pressing                          -- the mouse button A is bound to press with
 local onSlot = false                    -- X and Y are the item's
 local lastSquare                        -- the bag square last lit: where to go back to after a list
+local resume                            -- what was lit as a trigger went down
 local escaping = false
 local closing                           -- the close button the Cancel icon clicks
 local windowCount, elapsedSince = 0, 0
@@ -802,6 +803,10 @@ local function scan(windows)
         end
     end
     Standard.focused = true
+    if not lit and resume and isIn(found, resume) then
+        lit = resume -- the trigger is let go: back to where the glow was
+    end
+    resume = nil
     if not lit and lastSquare and isIn(found, lastSquare) then
         lit = lastSquare -- its own list has shut: stay on the item
     end
@@ -967,6 +972,16 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     local windows = openWindows()
     setEscape(somethingToClose(windows))
     setCancelIcon(closeTarget(windows))
+    -- With a trigger held (Shift or Alt on a keyboard) the controller is on the action bars.
+    if not placing and (IsShiftKeyDown() or IsAltKeyDown()) then
+        if current then
+            local at = current
+            release()
+            resume = at
+        end
+        windowCount = -1 -- so it is looked at again the moment the trigger is let go
+        return
+    end
     elapsedSince = elapsedSince + elapsed
     if #windows ~= windowCount or elapsedSince >= RESCAN then
         windowCount, elapsedSince = #windows, 0

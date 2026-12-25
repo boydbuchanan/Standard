@@ -14,6 +14,9 @@ source = (root / "Standard" / "Focus.lua").read_text(encoding="utf-8")
 STUBS = r"""
 inCombat, barsOn = false, true
 function InCombatLockdown() return inCombat end
+shift, alt = false, false
+function IsShiftKeyDown() return shift end
+function IsAltKeyDown() return alt end
 Standard = { Glow = function() end, BarsOn = function() return barsOn end }
 asked, barButtons = {}, {}
 function Standard.SetPlacing(on) asked[#asked + 1] = on end
@@ -643,6 +646,20 @@ tick()
 lua.execute("topbutton = button(ContainerFrameCombinedBags, 'SomeJunkButton', 200, 600) ContainerFrameCombinedBags.shown = true")
 tick()
 check("the bags open on their first item", on(13))
+
+# A trigger held: the controller is the action bars'; let go, and it is back where it was.
+go(23)
+for held in ("shift", "alt"):
+    lua.execute(held + " = true")
+    tick()
+    check(held + " held: the D-pad, A, X and Y are the bars' again",
+          g.bound("PADDUP") is None and g.bound("PAD1") is None and g.bound("PAD3") is None
+          and g.Standard.focused is None)
+    tick()
+    lua.execute(held + " = false")
+    tick()
+    check(held + " let go: the glow is back on the same square", on(23) and g.bound("PADDUP") == "StandardFocusUp"
+          and g.bound("PAD3") == "StandardItemMove")
 
 print()
 if failures:

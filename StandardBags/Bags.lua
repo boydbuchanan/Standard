@@ -1,10 +1,10 @@
 -- Standard Bags: the game's own combined bag window, arranged our way.
 --   * Tabs down the side: Bags, Recovery, Buffs, Reagents. The window keeps its size from tab to tab,
 --     and all but Bags put their name in the title bar.
---   * Your equipped bags in a row under the search box, with the room left in each (arrows in a quiver).
+--   * Your equipped bags in a row at the bottom, with the room left in each (arrows in a quiver).
 --   * A quiver, a profession bag or the bag in the reagent slot gets a part of its own, under its name.
 --   * The locked slots are put away, and the green + sits by your money.
---   * A button by the sort button offers your three cheapest things, to delete one.
+--   * A button by the sort button offers the cheapest things, to delete one at a time.
 -- The slots are the game's own buttons, only moved or hidden, so using, selling and dragging work as
 -- they always did. The game keeps the reagent bag in a window of its own, so its slots here are ones
 -- we make from the game's own pattern. Nothing is written into the game's frames.
@@ -21,8 +21,7 @@ end
 local SIZE, STEP, COLUMNS = 37, 42, 10 -- the game's slots: how big, how far apart, how many across
 local HEADING, ROW = 16, 52            -- room for a bag's name, and for the equipped bags
 local TAB_ROOM = 50                    -- the game puts the window at the screen's edge: tabs need this
-local CONSUMABLE, REAGENT, TRADEGOODS, QUIVER, QUEST = 0, 5, 7, 11, 12 -- the game's item classes
-local CHOICES = 3                      -- how many things the delete button offers
+local CONTAINER, WEAPON, REAGENT, TRADEGOODS, QUIVER, QUEST = 1, 2, 5, 7, 11, 12 -- the game's item classes
 
 local TABS = {
     { title = "Bags", icon = "INV_Misc_Bag_08" },
@@ -37,6 +36,7 @@ local showing = 1
 local tabs, marks, headings, slots = {}, {}, {}, {}
 local page, empty, junkButton, confirm, holder
 local extra = {}                       -- our slots for the reagent bag
+local gone = {}                        -- slots just deleted from, until the game says so too
 
 local function say(text)
     print("|cff33ccffStandard Bags|r " .. text)
@@ -226,7 +226,7 @@ local function arrange()
     end
 
     -- Where everything goes on the Bags tab, from the bottom up: the special bags, then the rest.
-    local places, titles, y = {}, {}, 0
+    local places, titles, y = {}, {}, ROW -- the equipped bags are under it all
     local function block(list)
         table.sort(list, gameOrder)
         for i, button in ipairs(list) do
@@ -278,12 +278,12 @@ local function arrange()
     empty:SetShown(showing > 1 and found == 0)
 
     for n, button in ipairs(slots) do
-        put(button, -(COLUMNS - n) * STEP, height + 8)
+        put(button, -(COLUMNS - n) * STEP, 4)
     end
 
     -- The game's height is for its own rows; ours take their place.
     local rows = bags:GetRows()
-    bags:SetHeight(bags:CalculateHeight() - (rows * STEP - (STEP - SIZE)) + height + ROW)
+    bags:SetHeight(bags:CalculateHeight() - (rows * STEP - (STEP - SIZE)) + height)
     moveAdd()
 end
 
@@ -356,52 +356,129 @@ end
 
 -- Deleting ---------------------------------------------------------------------
 
--- What may be offered: grey things, and white food and other consumables, reagents and trade goods.
--- Never a quest's things, anything green or better, gear, tools, bags or ammunition, nor a white thing
--- no vendor buys (the hearthstone).
-local SPARE = { [CONSUMABLE] = true, [REAGENT] = true, [TRADEGOODS] = true }
+-- Three things are offered: the cheapest junk, the cheapest white thing, and the cheapest of anything.
+-- Cheapest is by what a full stack of it would sell for: one leaf can grow into a stack worth having.
+-- Never offered: quest things, anything rare or better, bags, white weapons (the professions' tools),
+-- what is in a quiver, or what no vendor buys unless it is junk. Nor the best food, drink, bandage and
+-- healing or mana potion you can use, any other food or drink that is not poor, or a stack your pet eats.
+local CHOICES = {
+    { name = "Junk", none = "No junk left", takes = function(quality) return quality == 0 end },
+    { name = "White", none = "No white items to spare", takes = function(quality) return quality == 1 end },
+    { name = "Anything", none = "Nothing else to spare", takes = function() return true end },
+}
+local KEPT = { food = true, drink = true, bandage = true, health = true, mana = true } -- the best stays
+local TIERS = { 1, 5, 15, 25, 35, 45 } -- the levels food and drink come at
 
-local function spare(bag, slot, info)
-    if info.isLocked then
-        return false
+local function tier(level)
+    local at = 1
+    for i, from in ipairs(TIERS) do
+        if level >= from then
+            at = i
+        end
     end
-    local class = classOf(info.itemID)
-    local quest = C_Container.GetContainerItemQuestInfo(bag, slot)
-    if class == QUEST or (quest and (quest.isQuestItem or quest.questID)) then
-        return false
-    end
-    if info.quality == 0 then
-        return true
-    end
-    return info.quality == 1 and not info.hasNoValue and SPARE[class] == true
+    return at
 end
 
--- The stacks that would fetch the least, cheapest first. One whose price is not known yet is left alone.
-local function cheapest()
-    local found = {}
+-- Food or drink two steps or more below what you could be having.
+local function poor(needed)
+    return tier(UnitLevel("player")) - tier(needed) >= 2
+end
+
+-- Every stack carried, but for what is in a quiver. One whose price is not known yet is left out.
+local function stacks()
+    local list = {}
     for bag = 0, reagentBag() or NUM_BAG_FRAMES or 4 do
-        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        for slot = 1, isQuiver(bag) and 0 or C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and spare(bag, slot, info) then
-                local price = info.hasNoValue and 0 or select(11, C_Item.GetItemInfo(info.hyperlink or info.itemID))
+            if info then
+                local _, _, _, itemLevel, needed, _, _, most, _, _, price, class =
+                    C_Item.GetItemInfo(info.hyperlink or info.itemID)
                 if price then
                     local count = info.stackCount or 1
-                    found[#found + 1] = { bag = bag, slot = slot, id = info.itemID, count = count,
-                        link = info.hyperlink, icon = info.iconFileID, value = price * count, order = #found }
+                    most = math.max(most or 1, count)
+                    price = info.hasNoValue and 0 or price
+                    list[#list + 1] = { bag = bag, slot = slot, id = info.itemID, count = count,
+                        link = info.hyperlink, icon = info.iconFileID, quality = info.quality or 1,
+                        locked = info.isLocked, class = class, needed = needed or 0, level = itemLevel or 0,
+                        kind = Standard.ItemKind(info.itemID), most = most, price = price, value = price * most }
                 end
             end
         end
     end
-    table.sort(found, function(a, b)
+    return list
+end
+
+-- The best you can use of each kind that is kept.
+local function bestOfEach(list)
+    local best, level = {}, UnitLevel("player")
+    for _, stack in ipairs(list) do
+        if KEPT[stack.kind] and stack.needed <= level then
+            local top = best[stack.kind]
+            if not top or stack.needed > top.needed or (stack.needed == top.needed and stack.level > top.level) then
+                best[stack.kind] = stack
+            end
+        end
+    end
+    return best
+end
+
+-- The fullest stack your pet will eat.
+local function petStack(list)
+    local eats = C_PetInfo and C_PetInfo.CanPetEatItem
+    local fullest
+    for _, stack in ipairs(list) do
+        if eats and eats(stack.id) and (not fullest or stack.count > fullest.count) then
+            fullest = stack
+        end
+    end
+    return fullest
+end
+
+local function spare(stack, best, pet)
+    local class, quality = stack.class, stack.quality
+    if stack.locked or gone[stack.bag * 100 + stack.slot] or stack == pet or quality > 2
+        or class == CONTAINER or class == QUIVER or class == QUEST or (class == WEAPON and quality == 1)
+        or (stack.price == 0 and quality ~= 0) then
+        return false
+    end
+    local quest = C_Container.GetContainerItemQuestInfo(stack.bag, stack.slot)
+    if quest and (quest.isQuestItem or quest.questID) then
+        return false
+    end
+    if best[stack.kind] and best[stack.kind].id == stack.id then
+        return false
+    end
+    return (stack.kind ~= "food" and stack.kind ~= "drink") or poor(stack.needed)
+end
+
+-- What each of the three lines offers, no stack on two of them.
+local function choices()
+    local list = stacks()
+    local best, pet, open = bestOfEach(list), petStack(list), {}
+    for order, stack in ipairs(list) do
+        if spare(stack, best, pet) then
+            stack.order = order
+            open[#open + 1] = stack
+        end
+    end
+    table.sort(open, function(a, b)
         if a.value ~= b.value then
             return a.value < b.value
+        elseif a.count ~= b.count then
+            return a.count < b.count
         end
         return a.order < b.order
     end)
-    while #found > CHOICES do
-        table.remove(found)
+    local picked, taken = {}, {}
+    for n, line in ipairs(CHOICES) do
+        for _, stack in ipairs(open) do
+            if not taken[stack] and line.takes(stack.quality) then
+                picked[n], taken[stack] = stack, true
+                break
+            end
+        end
     end
-    return found
+    return picked
 end
 
 local function coins(value)
@@ -409,6 +486,24 @@ local function coins(value)
         return C_CurrencyInfo.GetCoinTextureString(value)
     end
     return value .. " copper"
+end
+
+local function showChoices(picked)
+    for n, row in ipairs(confirm.rows) do
+        local item = picked[n]
+        row.item = item
+        row.icon:SetShown(item ~= nil)
+        row.button:SetShown(item ~= nil)
+        if item then
+            row.icon:SetTexture(item.icon)
+            row.name:SetText((item.link or "Item") .. (item.count > 1 and " x" .. item.count or ""))
+            row.worth:SetText(CHOICES[n].name .. (item.most > 1 and ": a full stack sells for " or ": sells for ")
+                .. coins(item.value))
+        else
+            row.name:SetText(CHOICES[n].none)
+            row.worth:SetText("")
+        end
+    end
 end
 
 -- Only if that slot still holds what was shown.
@@ -419,6 +514,7 @@ local function destroy(item)
         C_Container.PickupContainerItem(item.bag, item.slot)
         if CursorHasItem() then
             DeleteCursorItem()
+            gone[item.bag * 100 + item.slot] = true
         end
     end
 end
@@ -431,25 +527,26 @@ local function newChoice(sheet, n)
     row.icon:SetSize(36, 36)
     row.icon:SetPoint("LEFT")
     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -3)
-    row.name:SetWidth(170)
+    row.name:SetPoint("TOPLEFT", row, "TOPLEFT", 44, -3)
+    row.name:SetWidth(180)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
     row.worth = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    row.worth:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 3)
-    local button = CreateFrame("Button", "StandardBagsConfirmDelete" .. n, row, "UIPanelButtonTemplate")
-    button:SetSize(80, 22)
-    button:SetPoint("RIGHT")
-    button:SetText("Delete")
-    button:SetScript("OnClick", function()
+    row.worth:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 44, 3)
+    row.button = CreateFrame("Button", "StandardBagsConfirmDelete" .. n, row, "UIPanelButtonTemplate")
+    row.button:SetSize(76, 22)
+    row.button:SetPoint("RIGHT")
+    row.button:SetText("Delete")
+    row.button:SetScript("OnClick", function() -- the window stays: the next one takes its place
         destroy(row.item)
-        confirm:Hide()
+        showChoices(choices())
     end)
     return row
 end
 
 local function buildConfirm()
     confirm = CreateFrame("Frame", "StandardBagsConfirm", UIParent)
+    confirm:SetSize(360, 212)
     confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
     confirm:SetFrameStrata("FULLSCREEN_DIALOG")
     confirm:EnableMouse(true)
@@ -458,39 +555,30 @@ local function buildConfirm()
     sheet:SetAllPoints()
     sheet:SetFrameLevel(confirm:GetFrameLevel() + 5)
     confirm.rows = {}
-    for n = 1, CHOICES do
+    for n = 1, #CHOICES do
         confirm.rows[n] = newChoice(sheet, n)
     end
-    local keep = CreateFrame("Button", "StandardBagsConfirmButton2", sheet, "UIPanelButtonTemplate")
-    keep:SetSize(110, 24)
-    keep:SetPoint("BOTTOM", sheet, "BOTTOM", 0, 14)
-    keep:SetText("Keep all")
-    keep:SetScript("OnClick", function() confirm:Hide() end)
+    local done = CreateFrame("Button", "StandardBagsConfirmButton2", sheet, "UIPanelButtonTemplate")
+    done:SetSize(110, 24)
+    done:SetPoint("BOTTOM", sheet, "BOTTOM", 0, 14)
+    done:SetText("Done")
+    done:SetScript("OnClick", function() confirm:Hide() end)
     confirm:Hide()
-    tinsert(UISpecialFrames, "StandardBagsConfirm") -- Escape keeps them
+    tinsert(UISpecialFrames, "StandardBagsConfirm") -- Escape shuts it
     Standard.AddPopup("StandardBagsConfirm")
 end
 
 local function askDelete()
-    local found = cheapest()
-    if not found[1] then
+    gone = {}
+    local picked = choices()
+    if not next(picked) then
         say("Nothing to offer for deleting.")
         return
     end
     if not confirm then
         buildConfirm()
     end
-    for n, row in ipairs(confirm.rows) do
-        local item = found[n]
-        row.item = item
-        row:SetShown(item ~= nil)
-        if item then
-            row.icon:SetTexture(item.icon)
-            row.name:SetText((item.link or "Item") .. (item.count > 1 and " x" .. item.count or ""))
-            row.worth:SetText("A vendor pays " .. coins(item.value))
-        end
-    end
-    confirm:SetSize(340, 40 + #found * 42 + 46)
+    showChoices(picked)
     confirm:Show()
 end
 
@@ -693,5 +781,11 @@ events:SetScript("OnEvent", function(_, event, name)
     else
         arrange()
         updateSlots()
+        if confirm and confirm:IsShown() then
+            if event == "BAG_UPDATE_DELAYED" then
+                gone = {}
+            end
+            showChoices(choices())
+        end
     end
 end)

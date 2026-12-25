@@ -118,10 +118,14 @@ C_Item = {
     GetItemInfoInstant = function(id) return id, "", "", "", 0, info[id][1], 0 end,
     GetItemInfo = function(link)
         local id = tonumber(tostring(link):match("%d+"))
-        return info[id][4], link, 1, 1, 1, "", "", 1, "", 0, info[id][3]
+        local i = info[id]
+        return i[4], link, 1, i.level or 1, i.need or 1, "", "", i.stack or 1, "", 0, i[3], i[1]
     end,
 }
 C_CurrencyInfo = { GetCoinTextureString = function(v) return v .. "c" end }
+function UnitLevel() return 19 end
+petEats = {}
+C_PetInfo = { CanPetEatItem = function(id) return petEats[id] == true end }
 cursor, deleted, equipped = nil, {}, { [31] = 101, [32] = 100 }
 info[101] = { 1, nil, 1, "Pouch" }
 function CursorHasItem() return cursor ~= nil end
@@ -256,24 +260,25 @@ check("and Standard's window gets a Bags tab", g.addedTab.title == "Bags")
 check("the locked slots are put away", not g.seen(0, 17) and not g.seen(0, 20))
 check("the green + moves to the money line", g.ContainerFrameCombinedBags.AddSlotsButton.points[1][1] == "LEFT")
 # The quiver's six slots are a row of their own at the bottom, its name over it.
+low = 4 + 52  # over the equipped bags
 check("the quiver is apart, under its name",
-      tuple(g.place(2, 6)) == (0, 4) and tuple(g.place(2, 1)) == (-5 * 42, 4)
+      tuple(g.place(2, 6)) == (0, low) and tuple(g.place(2, 1)) == (-5 * 42, low)
       and g.headingText() == "Light Quiver - 255")
 # The rest above it in the game's order: bag 1's last slot at the bottom right.
 check("the rest above, in the game's order",
-      tuple(g.place(1, 8)) == (0, 4 + 42 + 16) and tuple(g.place(1, 1)) == (-7 * 42, 4 + 42 + 16))
+      tuple(g.place(1, 8)) == (0, low + 42 + 16) and tuple(g.place(1, 1)) == (-7 * 42, low + 42 + 16))
 check("the backpack's first slot is top left of them",
-      g.place(0, 1)[1] == 4 + 42 + 16 + 2 * 42)
+      g.place(0, 1)[1] == low + 42 + 16 + 2 * 42)
 tall = g.ContainerFrameCombinedBags.height
 # rows: 1 quiver + heading + 3 for 24 slots
 check("the window is as tall as what is in it, and the equipped bags",
       tall == (g.ContainerFrameCombinedBags.CalculateHeight(g.ContainerFrameCombinedBags)
-               - (4 * 42 - 5) + (42 + 16 + 3 * 42 - 5) + 52))
+               - (4 * 42 - 5) + (52 + 42 + 16 + 3 * 42 - 5)))
 check("room is made for the tabs", g.ContainerFrameCombinedBags.points[1][4] == -60)
 check("and the search box for the junk button", g.BagItemSearchBox.width == 294)
 
 lua.execute("tab(2)")
-top = 4 + (42 + 16 + 3 * 42 - 5) - 37
+top = low + (42 + 16 + 3 * 42 - 5) - 37
 check("Recovery: the food and the potion, from the top left",
       g.seen(0, 1) and g.seen(1, 1) and not g.seen(1, 2) and not g.seen(0, 2) and not g.seen(2, 1)
       and tuple(g.place(0, 1)) == (-9 * 42, top) and tuple(g.place(1, 1)) == (-8 * 42, top))
@@ -301,9 +306,9 @@ def corner(n):
     return (p[4], p[5])
 
 
-check("on the same columns as the items, over them",
+check("on the same columns as the items, under them",
       [corner(n)[0] for n in range(6)] == [-(9 - n) * 42 for n in range(6)]
-      and corner(0)[1] == 4 + (42 + 16 + 3 * 42 - 5) + 8)
+      and corner(0)[1] == 8)
 check("in a box of their own", len(g.box.points) == 2 and g.box.points[1][2].bag == 0
       and g.box.points[2][2].bag == 5)
 check("with the room left, and the arrows in the quiver",
@@ -313,35 +318,66 @@ lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot3.scripts.OnCl
 lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot0.scripts.OnClick()")
 check("a click takes a bag out, or puts in what is held", list(g.moved.values()) == ["pick 31", "put 33", "backpack"])
 
-# Deleting: the three cheapest of what may go.
-lua.execute("items[0][5] = { 8, 1 } items[0][6] = { 9, 1 } items[0][7] = { 10, 1 }")
+# Deleting: the cheapest junk, the cheapest white thing, the cheapest of anything.
+lua.execute("""
+info[5].stack, info[6].stack, info[6][3] = 5, 20, 1
+info[11] = { 7, nil, 2, "Silverleaf", stack = 20 }
+info[12] = { 0, "food", 1, "Mushroom", stack = 20, need = 1 }
+info[13] = { 0, "food", 4, "Good food", stack = 20, need = 15 }
+info[14] = { 4, nil, 30, "Green cloak" }
+info[8], info[9], info[10] = { 15, nil, 0, "Hearthstone" }, { 12, nil, 2, "Quest thing" }, { 2, nil, 4, "Mining Pick" }
+items = { [0] = { { 6, 1, 0 }, { 5, 4, 0 }, { 11, 1 }, { 4, 3 }, { 12, 1 }, { 13, 4 }, { 14, 1, 2 },
+    { 8, 1 }, { 9, 1 }, { 10, 1 } }, [2] = { { 7, 200 } } }
+info[4].stack = 20
+""")
 lua.execute("named.StandardBagsJunkButton.scripts.OnClick()")
 confirm = g.named["StandardBagsConfirm"]
 
 
-def rows():
-    return [confirm.rows[n] for n in range(1, 4)]
-
-
 def offered():
-    return [r.item.id for r in rows() if r.shown]
+    return [confirm.rows[n].item.id if confirm.rows[n].item else None for n in range(1, 4)]
 
 
-# pebbles 2c, fangs 9c, bread 25c; not the hearthstone, the quest thing, the pick or the arrows.
-check("the three cheapest, cheapest first", confirm.shown and offered() == [6, 5, 1])
-check("each with its picture, count and what it is worth",
-      rows()[0].icon.texture == 506 and rows()[0].name.text == "item:6 x2" and rows()[0].worth.text == "A vendor pays 2c")
-check("answered before the bags, and Escape keeps them",
+def delete(n):
+    lua.execute("named.StandardBagsConfirmDelete%d.scripts.OnClick()" % n)
+
+
+# Full stacks: fangs 15, pebbles 20 (one carried); mushrooms 20, silverleaf 40 (one carried), cloth 200.
+check("junk, white and anything, by what a full stack sells for", confirm.shown and offered() == [5, 12, 6])
+check("each with its picture, count and reason",
+      confirm.rows[1].icon.texture == 505 and confirm.rows[1].name.text == "item:5 x4"
+      and confirm.rows[1].worth.text == "Junk: a full stack sells for 15c")
+check("answered before the bags, and Escape shuts it",
       "StandardBagsConfirm" in list(g.popups.values()) and "StandardBagsConfirm" in list(g.UISpecialFrames.values()))
 lua.execute("named.StandardBagsConfirmButton2.scripts.OnClick()")
-check("Keep all deletes nothing", not confirm.shown and len(list(g.deleted.values())) == 0)
-lua.execute("named.StandardBagsJunkButton.scripts.OnClick() named.StandardBagsConfirmDelete2.scripts.OnClick()")
-check("Delete deletes that one stack", list(g.deleted.values()) == [5] and not confirm.shown)
+check("Done deletes nothing", not confirm.shown and len(list(g.deleted.values())) == 0)
 lua.execute("named.StandardBagsJunkButton.scripts.OnClick()")
-check("then the next cheapest moves up", offered() == [6, 1, 2])
-lua.execute("items[0][4] = { 4, 1 } named.StandardBagsConfirmDelete1.scripts.OnClick()")
-check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [5])
-lua.execute("items = { [0] = { [1] = { 8, 1 } } } named.StandardBagsJunkButton.scripts.OnClick()")
+delete(1)
+check("Delete deletes that stack, and the next junk takes its place",
+      list(g.deleted.values()) == [5] and confirm.shown and offered() == [6, 12, 14])
+delete(2)
+check("the next white thing is the silverleaf, not the best food",
+      list(g.deleted.values()) == [5, 12] and offered() == [6, 11, 14])
+delete(1)
+check("no junk left: it says so, with no button",
+      confirm.rows[1].item is None and not confirm.rows[1].button.shown and confirm.rows[1].name.text == "No junk left")
+# Never offered: the best food, the hearthstone, the quest thing, the pick, what is in the quiver.
+lua.execute("items[0][3], items[0][4], items[0][7] = nil, nil, nil fire('BAG_UPDATE_DELAYED')")
+check("nothing else may go", offered() == [None, None, None])
+lua.execute("items[0] = { { 12, 1 } } fire('BAG_UPDATE_DELAYED')")
+check("poor food stays if it is all there is", offered() == [None, None, None])
+lua.execute("items[0] = { { 12, 1 }, { 13, 4 } } fire('BAG_UPDATE_DELAYED')")
+check("and goes once there is better", offered() == [None, 12, None])
+lua.execute("info[12].need = 5 fire('BAG_UPDATE_DELAYED')")
+check("food that is not poor stays", offered() == [None, None, None])
+lua.execute("info[12].need = 1 petEats[12] = true fire('BAG_UPDATE_DELAYED')")
+check("as does what the pet eats", offered() == [None, None, None])
+lua.execute("items[0] = { { 12, 1 }, { 11, 1 } } items[0][2][3] = 1 petEats = {} fire('BAG_UPDATE_DELAYED')"
+            " items[0][2] = { 11, 2 }")
+delete(2)
+check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [5, 12, 6])
+lua.execute("items = { [0] = { { 8, 1 } } } named.StandardBagsConfirmButton2.scripts.OnClick()"
+            " named.StandardBagsJunkButton.scripts.OnClick()")
 check("nothing to offer: it says so", "Nothing to offer" in list(g.printed.values())[-1] and not confirm.shown)
 
 lua.execute("tab(2) ContainerFrameCombinedBags:Hide()")
@@ -381,7 +417,7 @@ check("the reagent bag's slots are made, and filled by the game's own code",
       all(ours(i) is not None and ours(i).shown for i in range(1, 5))
       and sorted(g.filled.values()) == ["5:1", "5:2", "5:3", "5:4"])
 check("in a part of their own at the bottom",
-      ours(4).points[1][5] == 4 and ours(1).points[1][4] == -3 * 42 and g.button(2, 6).points[1][5] > 4)
+      ours(4).points[1][5] == 56 and ours(1).points[1][4] == -3 * 42 and g.button(2, 6).points[1][5] > 56)
 check("and the game's window for that bag is out of sight",
       g.ContainerFrame2.alpha == 0 and g.ContainerFrame2.points[1][3] == "BOTTOMLEFT")
 lua.execute("tab(4)")
