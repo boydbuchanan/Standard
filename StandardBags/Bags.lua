@@ -1,9 +1,10 @@
 -- Standard Bags: the game's own combined bag window, arranged our way.
---   * Tabs down the side: Bags, Recovery, Buffs, Reagents. The window keeps its size from tab to tab.
+--   * Tabs down the side: Bags, Recovery, Buffs, Reagents. The window keeps its size from tab to tab,
+--     and all but Bags put their name in the title bar.
 --   * Your equipped bags in a row under the search box, with the room left in each (arrows in a quiver).
 --   * A quiver, a profession bag or the bag in the reagent slot gets a part of its own, under its name.
 --   * The locked slots are put away, and the green + sits by your money.
---   * A button by the sort button deletes your cheapest junk, after asking.
+--   * A button by the sort button offers your three cheapest things, to delete one.
 -- The slots are the game's own buttons, only moved or hidden, so using, selling and dragging work as
 -- they always did. The game keeps the reagent bag in a window of its own, so its slots here are ones
 -- we make from the game's own pattern. Nothing is written into the game's frames.
@@ -18,9 +19,10 @@ if not (Standard and bags) then
 end
 
 local SIZE, STEP, COLUMNS = 37, 42, 10 -- the game's slots: how big, how far apart, how many across
-local HEADING, ROW = 16, 44            -- room for a bag's name, and for the equipped bags
+local HEADING, ROW = 16, 52            -- room for a bag's name, and for the equipped bags
 local TAB_ROOM = 50                    -- the game puts the window at the screen's edge: tabs need this
-local QUIVER, REAGENT, TRADEGOODS = 11, 5, 7 -- the game's item classes
+local CONSUMABLE, REAGENT, TRADEGOODS, QUIVER, QUEST = 0, 5, 7, 11, 12 -- the game's item classes
+local CHOICES = 3                      -- how many things the delete button offers
 
 local TABS = {
     { title = "Bags", icon = "INV_Misc_Bag_08" },
@@ -276,7 +278,7 @@ local function arrange()
     empty:SetShown(showing > 1 and found == 0)
 
     for n, button in ipairs(slots) do
-        put(button, -(COLUMNS - n) * STEP, height + 5)
+        put(button, -(COLUMNS - n) * STEP, height + 8)
     end
 
     -- The game's height is for its own rows; ours take their place.
@@ -322,9 +324,9 @@ local function newSlot(bag)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         if bag == 0 then
-            GameTooltip:SetText(BACKPACK_TOOLTIP or "Backpack")
+            GameTooltip:SetText(BACKPACK_TOOLTIP or "Backpack", 1, 1, 1)
         elseif not GameTooltip:SetInventoryItem("player", inventorySlot(bag)) then
-            GameTooltip:SetText("Empty bag slot")
+            GameTooltip:SetText("Empty bag slot", 1, 1, 1)
         end
         GameTooltip:Show()
     end)
@@ -352,25 +354,54 @@ local function updateSlots()
     end
 end
 
--- Junk ------------------------------------------------------------------------
+-- Deleting ---------------------------------------------------------------------
 
--- The grey stack that would fetch the least. One whose price is not known yet is left alone.
-local function cheapestJunk()
-    local best
-    for bag = 0, 4 do
+-- What may be offered: grey things, and white food and other consumables, reagents and trade goods.
+-- Never a quest's things, anything green or better, gear, tools, bags or ammunition, nor a white thing
+-- no vendor buys (the hearthstone).
+local SPARE = { [CONSUMABLE] = true, [REAGENT] = true, [TRADEGOODS] = true }
+
+local function spare(bag, slot, info)
+    if info.isLocked then
+        return false
+    end
+    local class = classOf(info.itemID)
+    local quest = C_Container.GetContainerItemQuestInfo(bag, slot)
+    if class == QUEST or (quest and (quest.isQuestItem or quest.questID)) then
+        return false
+    end
+    if info.quality == 0 then
+        return true
+    end
+    return info.quality == 1 and not info.hasNoValue and SPARE[class] == true
+end
+
+-- The stacks that would fetch the least, cheapest first. One whose price is not known yet is left alone.
+local function cheapest()
+    local found = {}
+    for bag = 0, reagentBag() or NUM_BAG_FRAMES or 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.quality == 0 and not info.isLocked then
+            if info and spare(bag, slot, info) then
                 local price = info.hasNoValue and 0 or select(11, C_Item.GetItemInfo(info.hyperlink or info.itemID))
-                local value = price and price * (info.stackCount or 1)
-                if value and (not best or value < best.value) then
-                    best = { bag = bag, slot = slot, id = info.itemID, count = info.stackCount or 1,
-                        link = info.hyperlink, value = value }
+                if price then
+                    local count = info.stackCount or 1
+                    found[#found + 1] = { bag = bag, slot = slot, id = info.itemID, count = count,
+                        link = info.hyperlink, icon = info.iconFileID, value = price * count, order = #found }
                 end
             end
         end
     end
-    return best
+    table.sort(found, function(a, b)
+        if a.value ~= b.value then
+            return a.value < b.value
+        end
+        return a.order < b.order
+    end)
+    while #found > CHOICES do
+        table.remove(found)
+    end
+    return found
 end
 
 local function coins(value)
@@ -380,67 +411,113 @@ local function coins(value)
     return value .. " copper"
 end
 
+-- Only if that slot still holds what was shown.
+local function destroy(item)
+    local info = item and C_Container.GetContainerItemInfo(item.bag, item.slot)
+    if info and info.itemID == item.id and (info.stackCount or 1) == item.count and not info.isLocked
+        and not CursorHasItem() then
+        C_Container.PickupContainerItem(item.bag, item.slot)
+        if CursorHasItem() then
+            DeleteCursorItem()
+        end
+    end
+end
+
+local function newChoice(sheet, n)
+    local row = CreateFrame("Frame", nil, sheet)
+    row:SetSize(310, 38)
+    row:SetPoint("TOP", sheet, "TOP", 0, -40 - (n - 1) * 42)
+    row.icon = row:CreateTexture(nil, "ARTWORK")
+    row.icon:SetSize(36, 36)
+    row.icon:SetPoint("LEFT")
+    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -3)
+    row.name:SetWidth(170)
+    row.name:SetJustifyH("LEFT")
+    row.name:SetWordWrap(false)
+    row.worth = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    row.worth:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 3)
+    local button = CreateFrame("Button", "StandardBagsConfirmDelete" .. n, row, "UIPanelButtonTemplate")
+    button:SetSize(80, 22)
+    button:SetPoint("RIGHT")
+    button:SetText("Delete")
+    button:SetScript("OnClick", function()
+        destroy(row.item)
+        confirm:Hide()
+    end)
+    return row
+end
+
 local function buildConfirm()
     confirm = CreateFrame("Frame", "StandardBagsConfirm", UIParent)
-    confirm:SetSize(320, 130)
     confirm:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
     confirm:SetFrameStrata("FULLSCREEN_DIALOG")
     confirm:EnableMouse(true)
-    Standard.Window(confirm, "Delete junk", "INV_Misc_Bag_08")
+    Standard.Window(confirm, "Delete an item", "INV_Misc_Bag_08")
     local sheet = CreateFrame("Frame", nil, confirm) -- over the window's own art
     sheet:SetAllPoints()
     sheet:SetFrameLevel(confirm:GetFrameLevel() + 5)
-    confirm.text = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    confirm.text:SetPoint("TOP", sheet, "TOP", 0, -42)
-    confirm.text:SetWidth(290)
-    local function button(name, text, x)
-        local made = CreateFrame("Button", name, sheet, "UIPanelButtonTemplate")
-        made:SetSize(110, 24)
-        made:SetPoint("BOTTOM", sheet, "BOTTOM", x, 14)
-        made:SetText(text)
-        return made
+    confirm.rows = {}
+    for n = 1, CHOICES do
+        confirm.rows[n] = newChoice(sheet, n)
     end
-    button("StandardBagsConfirmAcceptButton", "Delete", -62):SetScript("OnClick", function()
-        local junk = confirm.junk
-        local info = junk and C_Container.GetContainerItemInfo(junk.bag, junk.slot)
-        -- Only if that slot still holds what was asked about.
-        if info and info.itemID == junk.id and (info.stackCount or 1) == junk.count and not info.isLocked
-            and not CursorHasItem() then
-            C_Container.PickupContainerItem(junk.bag, junk.slot)
-            if CursorHasItem() then
-                DeleteCursorItem()
-            end
-        end
-        confirm:Hide()
-    end)
-    button("StandardBagsConfirmButton2", "Keep", 62):SetScript("OnClick", function() confirm:Hide() end)
+    local keep = CreateFrame("Button", "StandardBagsConfirmButton2", sheet, "UIPanelButtonTemplate")
+    keep:SetSize(110, 24)
+    keep:SetPoint("BOTTOM", sheet, "BOTTOM", 0, 14)
+    keep:SetText("Keep all")
+    keep:SetScript("OnClick", function() confirm:Hide() end)
     confirm:Hide()
-    tinsert(UISpecialFrames, "StandardBagsConfirm") -- Escape keeps it
+    tinsert(UISpecialFrames, "StandardBagsConfirm") -- Escape keeps them
     Standard.AddPopup("StandardBagsConfirm")
 end
 
-local function askJunk()
-    local junk = cheapestJunk()
-    if not junk then
-        say("No junk to delete.")
+local function askDelete()
+    local found = cheapest()
+    if not found[1] then
+        say("Nothing to offer for deleting.")
         return
     end
     if not confirm then
         buildConfirm()
     end
-    confirm.junk = junk
-    confirm.text:SetText("Delete " .. (junk.link or "this") .. (junk.count > 1 and " x" .. junk.count or "")
-        .. "?\nA vendor would pay " .. coins(junk.value) .. ".")
+    for n, row in ipairs(confirm.rows) do
+        local item = found[n]
+        row.item = item
+        row:SetShown(item ~= nil)
+        if item then
+            row.icon:SetTexture(item.icon)
+            row.name:SetText((item.link or "Item") .. (item.count > 1 and " x" .. item.count or ""))
+            row.worth:SetText("A vendor pays " .. coins(item.value))
+        end
+    end
+    confirm:SetSize(340, 40 + #found * 42 + 46)
     confirm:Show()
 end
 
 -- The window ------------------------------------------------------------------
+
+local ownTitle -- the game's title, while a tab's name is in its place
+
+local function nameTab()
+    local line = bags.TitleContainer and bags.TitleContainer.TitleText
+    if not line then
+        return
+    end
+    if showing > 1 then
+        ownTitle = ownTitle or line:GetText()
+        line:SetText(TABS[showing].title)
+    elseif ownTitle then
+        line:SetText(ownTitle)
+        ownTitle = nil
+    end
+end
 
 local function turn(n)
     showing = n
     for i, mark in ipairs(marks) do
         mark:SetShown(i == n)
     end
+    nameTab()
     arrange()
 end
 
@@ -464,6 +541,9 @@ local function build()
     for n, bag in ipairs(numbers) do
         slots[n] = newSlot(bag)
     end
+    local box = Standard.InputBorder(page) -- they belong together
+    box:SetPoint("TOPLEFT", slots[1], "TOPLEFT", -6, 5)
+    box:SetPoint("BOTTOMRIGHT", slots[#slots], "BOTTOMRIGHT", 6, -5)
     empty = page:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     empty:SetPoint("CENTER", bags, "CENTER")
     empty:SetText("Nothing here.")
@@ -476,11 +556,11 @@ local function build()
     coin:SetSize(20, 18)
     coin:SetPoint("CENTER")
     junkButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    junkButton:SetScript("OnClick", askJunk)
+    junkButton:SetScript("OnClick", askDelete)
     junkButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Delete junk")
-        GameTooltip:AddLine("Your cheapest grey item, after asking.", 1, 1, 1, true)
+        GameTooltip:SetText("Delete item", 1, 1, 1)
+        GameTooltip:AddLine("Deletes the cheapest item.", 1, 0.82, 0, true)
         GameTooltip:Show()
     end)
     junkButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -501,6 +581,15 @@ local function build()
             end
         end
     end)
+    -- The game writes its title again now and then.
+    if bags.UpdateName then
+        hooksecurefunc(bags, "UpdateName", function()
+            if showing > 1 then
+                ownTitle = nil
+                nameTab()
+            end
+        end)
+    end
     -- The game puts the + back beside the locked slots as it updates.
     for _, method in ipairs({ "UpdateAddSlots", "LayoutAddSlots" }) do
         if bags[method] then

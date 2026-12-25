@@ -39,7 +39,7 @@ local SELECT_KEYS = { "PAD1", "8" }
 local CANCEL_KEYS = { "PAD2", "7" }
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
 local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$",
-    "^CharacterHeadSlot$" }
+    "^CharacterHeadSlot$", "^StandardBagsConfirmButton2$" }
 -- Answered before anything behind them. An open drop-down list comes before these.
 local POPUPS = { "StackSplitFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
     "DropDownList1", "DropDownList2" }
@@ -291,6 +291,18 @@ local function collect(frame, found, tabs, close, clip, depth)
 end
 
 -- The highest, and of those on a line the one furthest left.
+-- Only a slot of the bags. Every item button in the game answers "which bag?" (the buy-back button,
+-- your equipment, loot), so it is the bags' own answer that is looked for.
+local function bagGoods(button)
+    local slot = _G.ContainerFrameItemButtonMixin
+    return slot ~= nil and button.GetBagID == slot.GetBagID and type(button:GetBagID()) == "number"
+        and button:GetID() > 0
+end
+
+local function isSquare(button)
+    return bagGoods(button) or button.standardCell == true
+end
+
 local function topmost(list, pattern)
     local best, bestX, bestY
     for _, button in ipairs(list) do
@@ -311,7 +323,13 @@ local function startingAt(list)
             return button
         end
     end
-    return topmost(list)
+    local items = {} -- in a window with bag slots, on the first of them
+    for _, button in ipairs(list) do
+        if bagGoods(button) then
+            items[#items + 1] = button
+        end
+    end
+    return topmost(items) or topmost(list)
 end
 
 local function closestTo(list, fromX, fromY)
@@ -324,18 +342,6 @@ local function closestTo(list, fromX, fromY)
         end
     end
     return best
-end
-
--- Only a slot of the bags. Every item button in the game answers "which bag?" (the buy-back button,
--- your equipment, loot), so it is the bags' own answer that is looked for.
-local function bagGoods(button)
-    local slot = _G.ContainerFrameItemButtonMixin
-    return slot ~= nil and button.GetBagID == slot.GetBagID and type(button:GetBagID()) == "number"
-        and button:GetID() > 0
-end
-
-local function isSquare(button)
-    return bagGoods(button) or button.standardCell == true
 end
 
 -- The nearest button that way, favouring the ones straight ahead. Between squares of the bags it is
@@ -677,6 +683,7 @@ local function release()
     end
     unhover(current)
     current, buttons, pressing, home, slots = nil, {}, nil, nil, {}
+    lastSquare = nil -- the bags open again on their first item
     Standard.focused = nil
     cursor:Hide()
     setItemKeys(false)

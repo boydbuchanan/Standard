@@ -92,7 +92,8 @@ items = {}
 info = { -- id = { class, kind, price, name }
     [1] = { 0, "food", 5, "Bread" }, [2] = { 0, "health", 25, "Potion" }, [3] = { 0, "elixir", 50, "Elixir" },
     [4] = { 7, nil, 10, "Linen" }, [5] = { 15, nil, 3, "Fang" }, [6] = { 15, nil, 1, "Pebble" },
-    [7] = { 6, nil, 0, "Arrow" }, [100] = { 11, nil, 40, "Quiver" },
+    [7] = { 6, nil, 1, "Arrow" }, [100] = { 11, nil, 40, "Quiver" },
+    [8] = { 15, nil, 0, "Hearthstone" }, [9] = { 12, nil, 2, "Quest thing" }, [10] = { 2, nil, 4, "Mining Pick" },
 }
 local function at(bag, slot) return items[bag] and items[bag][slot] end
 C_Container = {
@@ -105,9 +106,11 @@ C_Container = {
     GetContainerItemID = function(bag, slot) local i = at(bag, slot) return i and i[1] end,
     GetContainerItemInfo = function(bag, slot)
         local i = at(bag, slot)
-        return i and { itemID = i[1], stackCount = i[2], quality = i[3] or 1, hyperlink = "item:" .. i[1] }
+        return i and { itemID = i[1], stackCount = i[2], quality = i[3] or 1, hyperlink = "item:" .. i[1],
+            iconFileID = 500 + i[1], hasNoValue = i[1] == 8 }
     end,
     ContainerIDToInventoryID = function(bag) return 30 + bag end,
+    GetContainerItemQuestInfo = function() return { isQuestItem = false } end,
     GetBagName = function(bag) return bag == 2 and "Light Quiver" or "Small Pouch" end,
     PickupContainerItem = function(bag, slot) cursor = { bag = bag, slot = slot } end,
 }
@@ -144,6 +147,7 @@ Standard = {
     AddPopup = function(name) popups[#popups + 1] = name end,
     AddTab = function(about) addedTab = about end,
     ItemKind = function(id) return info[id][2] end,
+    InputBorder = function(parent) box = frame() return box end,
 }
 
 -- The game's combined bag window.
@@ -151,6 +155,11 @@ local bags = frame("ContainerFrameCombinedBags")
 ContainerFrameCombinedBags = bags
 bags.shown = false
 bags.MoneyFrame = frame("money")
+titleText = frame()
+titleText.text = "Combined Backpack"
+function titleText:GetText() return self.text end
+bags.TitleContainer = { TitleText = titleText }
+function bags:UpdateName() titleText:SetText("Combined Backpack") end
 bags.AddSlotsButton = frame("plus")
 BagItemSearchBox = frame("search")
 function BagItemSearchBox:GetParent() return bags end
@@ -259,7 +268,7 @@ tall = g.ContainerFrameCombinedBags.height
 # rows: 1 quiver + heading + 3 for 24 slots
 check("the window is as tall as what is in it, and the equipped bags",
       tall == (g.ContainerFrameCombinedBags.CalculateHeight(g.ContainerFrameCombinedBags)
-               - (4 * 42 - 5) + (42 + 16 + 3 * 42 - 5) + 44))
+               - (4 * 42 - 5) + (42 + 16 + 3 * 42 - 5) + 52))
 check("room is made for the tabs", g.ContainerFrameCombinedBags.points[1][4] == -60)
 check("and the search box for the junk button", g.BagItemSearchBox.width == 294)
 
@@ -269,6 +278,9 @@ check("Recovery: the food and the potion, from the top left",
       g.seen(0, 1) and g.seen(1, 1) and not g.seen(1, 2) and not g.seen(0, 2) and not g.seen(2, 1)
       and tuple(g.place(0, 1)) == (-9 * 42, top) and tuple(g.place(1, 1)) == (-8 * 42, top))
 check("the window keeps its size", g.ContainerFrameCombinedBags.height == tall)
+check("the tab's name is the title", g.titleText.text == "Recovery")
+lua.execute("ContainerFrameCombinedBags:UpdateName()")
+check("and stays when the game writes its own", g.titleText.text == "Recovery")
 check("no bag names on a tab", g.headingText() is None)
 lua.execute("tab(3)")
 check("Buffs: the elixir", g.seen(1, 2) and not g.seen(1, 1) and not g.seen(0, 1))
@@ -278,6 +290,7 @@ lua.execute("items[0][2] = nil fire('BAG_UPDATE_DELAYED')")
 check("an emptied tab says so", not g.seen(0, 2) and any(f.text == "Nothing here." and f.shown
                                                           for f in g.fonts.values()))
 lua.execute("tab(1)")
+check("Bags keeps the game's title", g.titleText.text == "Combined Backpack")
 check("back on Bags every open slot shows", g.seen(0, 2) and g.seen(2, 1) and g.seen(0, 16) and not g.seen(0, 17))
 
 # The equipped bags.
@@ -290,7 +303,9 @@ def corner(n):
 
 check("on the same columns as the items, over them",
       [corner(n)[0] for n in range(6)] == [-(9 - n) * 42 for n in range(6)]
-      and corner(0)[1] == 4 + (42 + 16 + 3 * 42 - 5) + 5)
+      and corner(0)[1] == 4 + (42 + 16 + 3 * 42 - 5) + 8)
+check("in a box of their own", len(g.box.points) == 2 and g.box.points[1][2].bag == 0
+      and g.box.points[2][2].bag == 5)
 check("with the room left, and the arrows in the quiver",
       g.named["StandardBagsSlot1"].count.text == 6 and g.named["StandardBagsSlot2"].count.text == 255)
 lua.execute("named.StandardBagsSlot1.scripts.OnClick()")
@@ -298,22 +313,36 @@ lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot3.scripts.OnCl
 lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot0.scripts.OnClick()")
 check("a click takes a bag out, or puts in what is held", list(g.moved.values()) == ["pick 31", "put 33", "backpack"])
 
-# Junk.
+# Deleting: the three cheapest of what may go.
+lua.execute("items[0][5] = { 8, 1 } items[0][6] = { 9, 1 } items[0][7] = { 10, 1 }")
 lua.execute("named.StandardBagsJunkButton.scripts.OnClick()")
 confirm = g.named["StandardBagsConfirm"]
-check("asks about the cheapest junk: the pebbles, not the fangs",
-      confirm.shown and confirm.junk.id == 6 and "item:6 x2" in confirm.text.text and "2c" in confirm.text.text)
-check("answered before the bags, and Escape keeps it",
+
+
+def rows():
+    return [confirm.rows[n] for n in range(1, 4)]
+
+
+def offered():
+    return [r.item.id for r in rows() if r.shown]
+
+
+# pebbles 2c, fangs 9c, bread 25c; not the hearthstone, the quest thing, the pick or the arrows.
+check("the three cheapest, cheapest first", confirm.shown and offered() == [6, 5, 1])
+check("each with its picture, count and what it is worth",
+      rows()[0].icon.texture == 506 and rows()[0].name.text == "item:6 x2" and rows()[0].worth.text == "A vendor pays 2c")
+check("answered before the bags, and Escape keeps them",
       "StandardBagsConfirm" in list(g.popups.values()) and "StandardBagsConfirm" in list(g.UISpecialFrames.values()))
 lua.execute("named.StandardBagsConfirmButton2.scripts.OnClick()")
-check("Keep deletes nothing", not confirm.shown and len(list(g.deleted.values())) == 0)
-lua.execute("named.StandardBagsJunkButton.scripts.OnClick() named.StandardBagsConfirmAcceptButton.scripts.OnClick()")
-check("Delete deletes that stack", list(g.deleted.values()) == [6] and not confirm.shown)
-lua.execute("named.StandardBagsJunkButton.scripts.OnClick() items[0][3] = { 4, 1 }"
-            " named.StandardBagsConfirmAcceptButton.scripts.OnClick()")
-check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [6])
+check("Keep all deletes nothing", not confirm.shown and len(list(g.deleted.values())) == 0)
+lua.execute("named.StandardBagsJunkButton.scripts.OnClick() named.StandardBagsConfirmDelete2.scripts.OnClick()")
+check("Delete deletes that one stack", list(g.deleted.values()) == [5] and not confirm.shown)
 lua.execute("named.StandardBagsJunkButton.scripts.OnClick()")
-check("no junk: it says so", "No junk" in list(g.printed.values())[-1] and not confirm.shown)
+check("then the next cheapest moves up", offered() == [6, 1, 2])
+lua.execute("items[0][4] = { 4, 1 } named.StandardBagsConfirmDelete1.scripts.OnClick()")
+check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [5])
+lua.execute("items = { [0] = { [1] = { 8, 1 } } } named.StandardBagsJunkButton.scripts.OnClick()")
+check("nothing to offer: it says so", "Nothing to offer" in list(g.printed.values())[-1] and not confirm.shown)
 
 lua.execute("tab(2) ContainerFrameCombinedBags:Hide()")
 check("closing goes back to the Bags tab", g.tabsSet.selected() == 1)

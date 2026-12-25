@@ -355,12 +355,12 @@ local function tooltipFor(button)
     if item.spell then
         GameTooltip:SetSpellByID(item.spell)
     else
-        GameTooltip:SetText(item.title)
+        GameTooltip:SetText(item.title, 1, 1, 1)
         if item.where then
-            GameTooltip:AddLine((item.slot and "Starts on " or "Already on ") .. item.where, 1, 1, 1)
+            GameTooltip:AddLine((item.slot and "Starts on " or "Already on ") .. item.where, 1, 0.82, 0)
         end
         if item.use then
-            GameTooltip:AddLine("Uses the best one in your bags", 1, 1, 1)
+            GameTooltip:AddLine("Uses the best one in your bags", 1, 0.82, 0)
         end
     end
     GameTooltip:Show()
@@ -729,7 +729,7 @@ local function minimapButton()
     button:SetScript("OnClick", Standard.ToggleActions)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Standard: settings and actions")
+        GameTooltip:SetText("Standard: settings and actions", 1, 1, 1)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()

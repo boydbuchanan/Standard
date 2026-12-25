@@ -338,7 +338,7 @@ function Standard.CreateGrid(menu)
                     elseif entry.type == "pet" then
                         GameTooltip:SetPetAction(entry.value)
                     else
-                        GameTooltip:SetText(entry.label)
+                        GameTooltip:SetText(entry.label, 1, 1, 1)
                     end
                     GameTooltip:Show()
                 end

@@ -637,6 +637,13 @@ lua.execute("openMenu, list.shown = nil, false")
 tick()
 check("when a list shuts, the glow is back on the item", on(23))
 
+# Opening the bags: on the first item, not on the button above them.
+lua.execute("ContainerFrameCombinedBags.shown = false")
+tick()
+lua.execute("topbutton = button(ContainerFrameCombinedBags, 'SomeJunkButton', 200, 600) ContainerFrameCombinedBags.shown = true")
+tick()
+check("the bags open on their first item", on(13))
+
 print()
 if failures:
     print(f"{len(failures)} FAILED")

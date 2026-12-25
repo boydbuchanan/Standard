@@ -486,7 +486,7 @@ end
 local function tooltip(frame, label)
     frame:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText(label)
+        GameTooltip:SetText(label, 1, 1, 1)
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function()
