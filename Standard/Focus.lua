@@ -39,7 +39,8 @@ local SELECT_KEYS = { "PAD1", "8" }
 local CANCEL_KEYS = { "PAD2", "7" }
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
 local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$",
-    "^CharacterHeadSlot$", "^StandardBagsConfirmButton2$" }
+    "^CharacterHeadSlot$", "^StandardBagsConfirmDelete1$",
+    "^StandardBagsConfirmButton2$" }
 -- Answered before anything behind them. An open drop-down list comes before these.
 local POPUPS = { "StackSplitFrame", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
     "DropDownList1", "DropDownList2" }
