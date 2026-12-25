@@ -441,9 +441,24 @@ local function showing(tab)
     return tab.SelectedTexture ~= nil and tab.SelectedTexture:IsShown()
 end
 
+-- Tabs an addon of ours has put on a window, kept here so that nothing is written into the game's frame.
+local added = {}
+function Standard.SetTabs(window, list, selected)
+    added[window] = { list = list, selected = selected }
+end
+
+-- A window of ours that is answered before anything behind it.
+function Standard.AddPopup(name)
+    POPUPS[#POPUPS + 1] = name
+end
+
 -- A window's tabs in order, and which one is showing.
 local function tabsOf(window, seen)
     local list, at = {}, nil
+    local own = added[window]
+    if own and own.list[1]:IsVisible() then
+        return own.list, own.selected()
+    end
     local count, name = window.numTabs, window:GetName()
     if count and count > 1 and type(window.selectedTab) == "number" then
         for i = 1, count do

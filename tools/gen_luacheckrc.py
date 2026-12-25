@@ -27,6 +27,7 @@ EXTRA_READ = [
     "SlashCmdList", "UISpecialFrames", "STANDARD_TEXT_FONT",
     "EditModePresetLayoutManager",  # a table in Blizzard_EditMode
     "MERCHANT_ITEMS_PER_PAGE", "TooltipDataProcessor",  # the vendor window and tooltips
+    "BACKPACK_TOOLTIP", "NUM_BAG_FRAMES", "NUM_REAGENTBAG_FRAMES",  # the bags
 ]
 
 lines = []
@@ -38,7 +39,7 @@ lines.append('exclude_files = { "reference/**", "tools/**", "RoadEditor/**" }')
 lines.append("")
 lines.append("-- Globals our addons are allowed to set.")
 lines.append("globals = {")
-for name in ["Standard", "StandardDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
+for name in ["Standard", "StandardDB", "StandardBagsDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
     lines.append(f'    "{name}",')
 lines.append("}")
 lines.append("")

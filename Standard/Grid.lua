@@ -575,16 +575,56 @@ local function usable(id)
     return true
 end
 
+-- What a consumable is for: "food", "drink", "health", "mana", "bandage", "potion", "elixir",
+-- "scroll" or "bomb", and nothing for anything else. The second answer is true for food and drink
+-- that leave no buff.
+local function kindOf(id, spell, class, subclass)
+    if spell == C_Spell.GetSpellName(EATING) then
+        return "food", true
+    elseif spell == C_Spell.GetSpellName(BUFF_EATING) then
+        return "food"
+    elseif spell == C_Spell.GetSpellName(DRINKING) then
+        return "drink", true
+    elseif spell == C_Spell.GetSpellName(BUFF_DRINKING) then
+        return "drink"
+    elseif class ~= CONSUMABLE then
+        return nil
+    elseif subclass == POTION then
+        return spell == C_Spell.GetSpellName(HEALING) and "health"
+            or spell == C_Spell.GetSpellName(MANA) and "mana" or "potion"
+    elseif subclass == ELIXIR or subclass == FLASK then
+        return "elixir"
+    elseif subclass == SCROLL then
+        return "scroll"
+    elseif subclass == BANDAGE then
+        return "bandage"
+    elseif subclass == EXPLOSIVE and not NOT_BOMBS[id] then
+        return "bomb"
+    end
+end
+
+-- The same for any item, usable or not. Healthstones count as healing.
+local HEALTHSTONE = 6262
+function Standard.ItemKind(id)
+    local spell = C_Item.GetItemSpell(id)
+    if not spell then
+        return nil
+    elseif spell == C_Spell.GetSpellName(HEALTHSTONE) then
+        return "health"
+    end
+    local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(id)
+    return (kindOf(id, spell, class, subclass))
+end
+
 -- What is in the bags that this character can use, sorted into lists, best first. Also returns
 -- every such item by its id.
 local function inBags()
-    local eat, drink = C_Spell.GetSpellName(EATING), C_Spell.GetSpellName(DRINKING)
-    local heal, mana = C_Spell.GetSpellName(HEALING), C_Spell.GetSpellName(MANA)
-    local feast, brew = C_Spell.GetSpellName(BUFF_EATING), C_Spell.GetSpellName(BUFF_DRINKING)
     local level = UnitLevel("player")
     local seen, carried = {}, {}
     local have = { food = {}, water = {}, health = {}, mana = {}, bandages = {}, potions = {},
         elixirs = {}, scrolls = {}, plainFood = {}, plainWater = {}, bombs = {} }
+    local lists = { food = "food", drink = "water", health = "health", mana = "mana", bandage = "bandages",
+        potion = "potions", elixir = "elixirs", scroll = "scrolls", bomb = "bombs" }
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local id = C_Container.GetContainerItemID(bag, slot)
@@ -599,26 +639,13 @@ local function inBags()
                     local function into(list)
                         list[#list + 1] = entry
                     end
-                    if spell == eat or spell == feast then
+                    local kind, plain = kindOf(id, spell, class, subclass)
+                    if kind == "food" or kind == "drink" then
                         entry.calm = true
-                        into(have.food)
-                        if spell == eat then into(have.plainFood) end
-                    elseif spell == drink or spell == brew then
-                        entry.calm = true
-                        into(have.water)
-                        if spell == drink then into(have.plainWater) end
-                    elseif class == CONSUMABLE then
-                        if subclass == POTION then
-                            into(spell == heal and have.health or spell == mana and have.mana or have.potions)
-                        elseif subclass == ELIXIR or subclass == FLASK then
-                            into(have.elixirs)
-                        elseif subclass == SCROLL then
-                            into(have.scrolls)
-                        elseif subclass == BANDAGE then
-                            into(have.bandages)
-                        elseif subclass == EXPLOSIVE and not NOT_BOMBS[id] then
-                            into(have.bombs)
-                        end
+                        if plain then into(kind == "food" and have.plainFood or have.plainWater) end
+                    end
+                    if kind then
+                        into(have[lists[kind]])
                     end
                 end
             end

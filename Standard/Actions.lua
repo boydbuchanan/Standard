@@ -28,6 +28,11 @@ local TABS = {
     { title = "Class", icon = "INV_Misc_Book_11" }, -- only if this class has any
 }
 local SIZE_STEP = 0.1
+-- Tabs other addons of ours add to the window: title, icon, build(sheet) once, lines of room.
+local added = {}
+function Standard.AddTab(about)
+    added[#added + 1] = about
+end
 local COLUMNS = 6 -- at least: the Consumables menu and its five single buttons make one row
 local MENU_CLICK = "/click StandardFoodButton"
 local QUESTION = "INV_Misc_QuestionMark" -- the game then shows the picture of what the macro names
@@ -596,10 +601,11 @@ local function buildWindow()
         end
         window:SetSize(unpack(sizes[n]))
     end
-    local count = Standard.ClassRows()[1] and #TABS or #TABS - 1
+    local ours = Standard.ClassRows()[1] and #TABS or #TABS - 1
+    local count = ours + #added
     window.numTabs = count
     for t = 1, count do
-        local about = TABS[t]
+        local about = t <= ours and TABS[t] or added[t - ours]
         local sheet = CreateFrame("Frame", nil, window)
         sheet:SetAllPoints()
         sheet:SetFrameLevel(window:GetFrameLevel() + 5)
@@ -607,6 +613,8 @@ local function buildWindow()
         Standard.Heading(sheet, window, about.title)
         if t == 1 then
             settings(sheet)
+        elseif t > ours then
+            about.build(sheet)
         else
             Standard.Hint(sheet, window, "Drag an icon onto any action bar slot.")
         end
@@ -623,7 +631,9 @@ local function buildWindow()
         local rows = contents()
         for t = 1, count do
             local columns, lines = COLUMNS, t == 1 and 4 or 3 -- the settings need four lines
-            if t > 1 then
+            if t > ours then
+                lines = added[t - ours].lines or lines
+            elseif t > 1 then
                 columns = columnsFor(rows[t])
                 lines = math.max(lines, layout(sheets[t], rows[t], columns))
             end
