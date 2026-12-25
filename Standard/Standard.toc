@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Standard
 ## Notes: One setup for keyboard and controller: action bars, menus on Start, consumables, pet and class menus, warlock grimoire marks, Big / Compact.
-## Version: 0.35
+## Version: 0.36
 ## Category: Interface
 ## SavedVariables: StandardDB
 ## DefaultState: enabled

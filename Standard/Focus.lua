@@ -8,7 +8,12 @@
 --   * Our own window is one of them. Pick something up in it and the glow can reach the action bars:
 --     A puts it on the lit slot.
 --   * With nothing open, the keys are the action bar's again.
--- None of this happens in a fight: the game lets no key change then.
+--
+-- In a fight the game lets no key change, so as one starts the D-pad and the shoulders go back to the
+-- action bar and targeting. B (and 7) is left as Escape for the whole of it, so that any window can
+-- still be closed, opened before the fight or during it. Escape is the game's own: it stops a cast,
+-- else closes what is up, else clears the target. With nothing left to do it would open the Game Menu,
+-- which is shut again at once if it was B that opened it.
 --
 -- A press goes through a secure button of ours that clicks the game's own, so buying, selling,
 -- accepting and logging out run as they do from a mouse. Side tabs are not buttons, so those alone are
@@ -718,9 +723,33 @@ local function letGo()
     windowCount = 0
 end
 
+-- Is B, or 7, down at this moment?
+local function cancelHeld()
+    if IsKeyDown("7") and GetBindingAction("7") == Standard.cancel.command then
+        return true
+    end
+    local device = C_GamePad.GetActiveDeviceID()
+    local state = device and C_GamePad.GetDeviceMappedState(device)
+    local index = C_GamePad.ButtonBindingToIndex("PAD2")
+    return state ~= nil and index ~= nil and state.buttons[index + 1] == true
+end
+
+-- Hide, not HideUIPanel: the game refuses that one from an addon in a fight, and repairs after this.
+GameMenuFrame:HookScript("OnShow", function(menu)
+    if escaping and InCombatLockdown() and cancelHeld() then
+        menu:Hide()
+    end
+end)
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_REGEN_DISABLED")
-frame:SetScript("OnEvent", letGo) -- as a fight starts: the last moment keys can be changed
+-- As a fight starts: the last moment keys can be changed.
+frame:SetScript("OnEvent", function()
+    letGo()
+    if Standard.cancel and Standard.BarsOn() then
+        setEscape(true)
+    end
+end)
 -- Every frame, so a second press of B cannot reach a window that has just closed.
 frame:SetScript("OnUpdate", function(_, elapsed)
     if InCombatLockdown() or not Standard.cancel then

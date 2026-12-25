@@ -85,6 +85,16 @@ local function frame(kind, name)
     return f
 end
 function CreateFrame(kind, name) return frame(kind, name) end
+GameMenuFrame = frame("Frame", "GameMenuFrame")
+function GameMenuFrame:HookScript(n, fn) self.scripts[n] = fn end
+GameMenuFrame.shown = false
+keysDown, padButtons = {}, {}
+function IsKeyDown(key) return keysDown[key] == true end
+C_GamePad = {
+    GetActiveDeviceID = function() return 1 end,
+    GetDeviceMappedState = function() return { buttons = padButtons } end,
+    ButtonBindingToIndex = function(key) if key == "PAD2" then return 1 end end,
+}
 UIParent = frame("Frame")
 StandardDB = {}
 
@@ -236,7 +246,31 @@ check("when the lit button goes, another is lit", name() == "Option2")
 g.option.shown = True
 g.inCombat = True
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
-check("a fight gives the keys back", g.bound("PADDUP") is None and g.bound("PAD2") is None)
+check("a fight gives the D-pad back, and B stays Escape",
+      g.bound("PADDUP") is None and g.bound("PAD1") is None and g.bound("PAD2") == g.bound("7") == "TOGGLEGAMEMENU")
+tick()
+check("for the whole of it", g.bound("PAD2") == "TOGGLEGAMEMENU" and g.bound("PADDUP") is None)
+
+
+def game_menu():
+    """The game opens its menu; true if it is still up afterwards."""
+    g.GameMenuFrame.shown = True
+    g.GameMenuFrame.scripts.OnShow(g.GameMenuFrame)
+    return g.GameMenuFrame.shown
+
+
+lua.execute("padButtons = { false, true }")
+check("B with nothing left to do does not leave the Game Menu up", game_menu() is False)
+lua.execute("padButtons = {} keysDown['7'] = true")
+check("nor does 7", game_menu() is False)
+lua.execute("keysDown = { ESCAPE = true }")
+check("Escape on the keyboard, or the menu's own shortcut, still opens it", game_menu() is True)
+lua.execute("padButtons = { false, true }")
+g.inCombat = False
+check("and out of a fight it is left alone", game_menu() is True)
+g.inCombat = True
+lua.execute("padButtons = {}")
+g.GameMenuFrame.shown = False
 g.inCombat = False
 tick()
 check("and they return after it", g.bound("PADDUP") == "StandardFocusUp")
@@ -422,6 +456,20 @@ check("then the window again", name() == "Option1")
 lua.execute("GossipFrame.shown = false panels.left = nil")
 tick()
 check("nothing went wrong while looking at windows", g.StandardDB.windows.problem is None)
+
+lua.execute("GossipFrame.shown = false panels.left = nil bagsOpen = false")
+tick()
+g.inCombat = True
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+check("a fight that starts with nothing open has B as Escape too, for a window opened during it",
+      g.bound("PAD2") == g.bound("7") == "TOGGLEGAMEMENU")
+g.inCombat = False
+tick()
+check("and after it, with nothing open, B is Cancel again", g.bound("PAD2") is None and g.bound("7") is None)
+g.barsOn = False
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+check("bars off: a fight takes no key", g.bound("PAD2") is None and g.bound("7") is None)
+g.barsOn = True
 
 for opened, closed in (("SomeWindow = window() SomeWindow.shown = true", "SomeWindow = nil"),
                        ("bagsOpen = true", "bagsOpen = false"),
