@@ -782,8 +782,8 @@ check("the four bars are where the clusters go: two at the sides, one over the o
 check("player and target are level", at[(3, 1)][4] == at[(3, 2)][4] == -174
       and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOPRIGHT"))
 def on_you(at, made):
-    """The pet beside its bar, the cast bar under you, your buffs standing on your frame."""
-    return (at[(3, 8)][1] == "PetActionBar" and at[(1, None)][1] == "PlayerFrame" and at[(6, 1)][:3]
+    """The cast bar under you, your buffs standing on your frame. The pet frame sits where it was put."""
+    return (at[(3, 8)][1] == "UIParent" and at[(1, None)][1] == "PlayerFrame" and at[(6, 1)][:3]
             == ("BOTTOMLEFT", "PlayerFrame", "TOPLEFT") and settings_of(made, 6, 1)[1] == 1)
 
 
