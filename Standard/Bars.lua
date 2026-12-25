@@ -1,7 +1,8 @@
 -- Standard: the action bars, the same for keyboard and controller.
 --   * Sets itself up: key bindings, controller bindings, game settings and the screen layout.
 --   * Each bar is drawn as a controller or as a row (Clusters.lua); the screen layouts are in Layout.lua.
---   * The game's menu bar and bags bar are put away: Select opens the bags, Start the menus.
+--   * The game's menu bar is put away: Start opens the menus. Its bag bar stays, to equip and swap
+--     bags, and is moved in Edit Mode like the game's other pieces.
 --   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
 --   * Fixed buttons: the controller's four actions and the two targets on the main bar; bags, menus,
 --     the map, consumables and the game's windows on Select and Start.
@@ -9,8 +10,8 @@
 --   * What an open window does with the keys is in Focus.lua.
 --
 -- The four bars and their buttons are the game's own. The bars are never touched from here: Edit Mode
--- replaces SetScale, SetPoint and Hide on them, and calling those from an addon taints it. The menu and
--- bags bars are only made see-through (SetAlpha, which it leaves alone) and unclickable.
+-- replaces SetScale, SetPoint and Hide on them, and calling those from an addon taints it. The menu bar is
+-- only made see-through (SetAlpha, which it leaves alone) and unclickable.
 
 local Standard = _G.Standard
 
@@ -703,7 +704,7 @@ local function refreshSwitches()
     end
 end
 
--- Menu and bags ------------------------------------------------------------
+-- Menu bar ------------------------------------------------------------------
 
 local function eachFrame(frame, fn)
     if frame:IsForbidden() then
@@ -815,7 +816,6 @@ local function apply()
     local on = barsOn()
     placeGameMenuButton(nil)
     setGameBar(MicroMenu, not on)
-    setGameBar(BagsBar, not on)
     barArt(not on)
     local kind = Standard.GetKind()
     Standard.Clusters.Apply(on and not editing(), viewShown(), kind)

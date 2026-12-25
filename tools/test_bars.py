@@ -427,8 +427,9 @@ slash = g.SlashCmdList["STANDARD"]
 ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
 binds = g.binds
 
-check("menu and bags bars are see-through", g.MicroMenu.alpha == 0 and g.BagsBar.alpha == 0)
-check("and cannot be clicked", g.microButton.mouse is False and g.bagSlot.mouse is False)
+check("the menu bar is see-through, the bag bar left alone",
+      g.MicroMenu.alpha == 0 and g.BagsBar.alpha == 1 and g.bagSlot.mouse is True)
+check("and its buttons cannot be clicked", g.microButton.mouse is False)
 check("no buttons of ours are left in the corner",
       not [f for f in ours(g, kind="Button") if f.template is None and f.anchor is not None
            and g.rawequal(f.anchor, g.UIParent)]
@@ -726,7 +727,7 @@ check("bars off puts the game's bars and labels back",
       and not any(f.shown for f in labels(g).values()) and not any(t.shown for t in tags(g))
       and clickable(g) == [] and in_menu_bar())
 slash("bars on")
-check("bars on again", g.BagsBar.alpha == 0 and covered(g) == COVERS)
+check("bars on again", g.MicroMenu.alpha == 0 and covered(g) == COVERS)
 slash("big")
 check("Big / Compact still works", abs(g.UIParent.scale - 0.96) < 1e-6)
 g.MainActionBar.visible = False
@@ -747,16 +748,16 @@ check("on the game's controller screen we stay out",
       g.MicroMenu.alpha == 1 and outlined(g) == [] and covered(g) == [])
 g.style = 0
 ticker.scripts.OnUpdate(ticker, 0.25)
-check("and come back after", g.BagsBar.alpha == 0 and covered(g) == COVERS)
+check("and come back after", g.MicroMenu.alpha == 0 and covered(g) == COVERS)
 
 g.inCombat = True
 saves = g.saves
 slash("keys")
 slash("bars off")
-check("in combat: no key or button changes", g.saves == saves and g.BagsBar.alpha == 0)
+check("in combat: no key or button changes", g.saves == saves and g.MicroMenu.alpha == 0)
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
-check("applied when combat ends", g.BagsBar.alpha == 1)
+check("applied when combat ends", g.MicroMenu.alpha == 1)
 
 # The screen layout: given at login, once, with nothing to press.
 def anchors(made):
@@ -1078,12 +1079,12 @@ check("at login a needed reload is only suggested",
       g.reloads == 0 and any("/reload" in line for line in g.printed.values()))
 
 lua, g, fire = load_addon(in_combat=True)
-check("login in combat touches nothing", g.BagsBar.alpha == 1 and g.saves == 0
+check("login in combat touches nothing", g.MicroMenu.alpha == 1 and g.saves == 0
       and not ours(g, template="SecureActionButtonTemplate"))
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
 fire("PLAYER_ENTERING_WORLD")
-check("builds and sets up after combat", g.BagsBar.alpha == 0 and g.saves == 1)
+check("builds and sets up after combat", g.MicroMenu.alpha == 0 and g.saves == 1)
 
 print()
 if failures:
