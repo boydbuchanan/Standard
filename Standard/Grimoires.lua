@@ -1,6 +1,6 @@
 -- Standard: a warlock's grimoires, marked with whether your demon already has what they teach.
---   * At a vendor, on the grimoire's icon: a green tick if the demon knows it, a bag if you have bought
---     it and not used it, a "?" if that demon has not been summoned yet.
+--   * At a vendor, on the grimoire's icon: a "!" if it is one to buy, a green tick if the demon knows
+--     it, a bag if you have bought it and not used it, a "?" if that demon has not been summoned yet.
 --   * The same in words on any grimoire's tooltip.
 -- The game only says what the demon that is out knows, so each demon's spells are noted while it is
 -- out, for each character. Summon each one once.
@@ -49,6 +49,7 @@ local GRIMOIRES = {
     [16386] = 19656, [16387] = 19660, [16388] = 19244, [16389] = 19647, [16390] = 19480,
 }
 local MARKS = {
+    new = "Interface\\GossipFrame\\AvailableQuestIcon",
     known = "Interface\\RaidFrame\\ReadyCheck-Ready",
     bought = "Interface\\Buttons\\Button-Backpack-Up",
     unseen = "Interface\\RaidFrame\\ReadyCheck-Waiting",

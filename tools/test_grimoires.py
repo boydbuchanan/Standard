@@ -97,8 +97,8 @@ def mark(i):
     button = g["MerchantItem%dItemButton" % i]
     for f in g.frames.values():
         if f.parent is not None and lua.eval("rawequal")(f.parent, button) and f.shown:
-            for name in ("Ready", "Waiting", "Backpack"):
-                if f.picture.path.endswith({"Ready": "-Ready", "Waiting": "-Waiting", "Backpack": "Backpack-Up"}[name]):
+            for name in ("Quest", "Ready", "Waiting", "Backpack"):
+                if f.picture.path.endswith({"Quest": "AvailableQuestIcon", "Ready": "-Ready", "Waiting": "-Waiting", "Backpack": "Backpack-Up"}[name]):
                     return name
     return None
 
@@ -123,8 +123,8 @@ check("and says which to summon", said(16302) == ["Summon your Imp once to check
 # An Imp with Firebolt rank 2 and Blood Pact rank 1; pet actions come with flags, and without a spell.
 lua.execute("petSpells = { { actionID = 0x07000002 }, { spellID = 7799 }, { actionID = 0xC1000000 + 6307 } }")
 fire("PET_BAR_UPDATE")
-check("what the Imp knows is ticked, a rank beyond it is not, and the Voidwalker is still unseen",
-      [mark(i) for i in range(1, 6)] == ["Ready", None, "Ready", "Waiting", None])
+check("what the Imp knows is ticked, a rank beyond it gets a !, and the Voidwalker is still unseen",
+      [mark(i) for i in range(1, 6)] == ["Ready", "Quest", "Ready", "Waiting", None])
 check("in words too", said(16302) == ["Your Imp knows this"] and said(16316) == ["Your Imp has not learned this"])
 check("nothing on other items", said(117) == [])
 
@@ -138,13 +138,13 @@ check("used: the Imp now has it, and every rank under it", mark(2) == "Ready" an
 # The Voidwalker comes out: the Imp is remembered.
 lua.execute("petSpells = { { spellID = 3716 } }")
 fire("UNIT_PET", "player")
-check("another demon is noted beside the first", [mark(i) for i in (1, 2, 4)] == ["Ready", "Ready", None])
+check("another demon is noted beside the first", [mark(i) for i in (1, 2, 4)] == ["Ready", "Ready", "Quest"])
 lua.execute("petSpells = { { spellID = 7799 } }")
 fire("UNIT_PET", "party1")
 check("someone else's pet is not looked at", g.StandardDB.grimoires.Dang.Imp[3110] == 3)
 lua.execute("petSpells = nil")
 fire("SPELLS_CHANGED")
-check("with no demon out, what was noted stays", [mark(i) for i in (1, 2, 4)] == ["Ready", "Ready", None])
+check("with no demon out, what was noted stays", [mark(i) for i in (1, 2, 4)] == ["Ready", "Ready", "Quest"])
 
 g.MerchantFrame.selectedTab = 2
 g.hooks["MerchantFrame_UpdateBuybackInfo"]()
