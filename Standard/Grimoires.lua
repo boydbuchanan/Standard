@@ -2,6 +2,7 @@
 --   * At a vendor, on the grimoire's icon: a "!" if it is one to buy, a green tick if the demon knows
 --     it, a bag if you have bought it and not used it, a "?" if that demon has not been summoned yet.
 --   * The same in words on any grimoire's tooltip.
+--   * One you cannot use yet (red at the vendor) gets neither: it is left as the game shows it.
 -- The game only says what the demon that is out knows, so each demon's spells are noted while it is
 -- out, for each character. Summon each one once.
 
@@ -105,6 +106,10 @@ function Standard.Grimoire(item)
     if not at then
         return
     end
+    local needed = select(5, C_Item.GetItemInfo(item)) -- the level it asks for, once the game knows
+    if needed and UnitLevel("player") < needed then
+        return
+    end
     local seen = demons()[at.demon]
     if seen and (seen[at.ability] or 0) >= at.rank then
         return at.demon, "known"
@@ -147,6 +152,10 @@ local function markVendor()
         if button then
             local index = (MerchantFrame.page - 1) * MERCHANT_ITEMS_PER_PAGE + i
             local item = goods and index <= GetMerchantNumItems() and GetMerchantItemID(index)
+            local info = item and C_MerchantFrame.GetItemInfo(index)
+            if info and not (info.isPurchasable and info.isUsable) then
+                item = nil -- the game shows it red
+            end
             local _, state = Standard.Grimoire(item or nil)
             setMark(button, MARKS[state])
         end
@@ -182,7 +191,7 @@ frame:SetScript("OnEvent", function(self, event, unit)
             return
         end
         for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED", "PET_BAR_UPDATE", "UNIT_PET",
-            "BAG_UPDATE_DELAYED" }) do
+            "BAG_UPDATE_DELAYED", "PLAYER_LEVEL_UP" }) do
             self:RegisterEvent(name)
         end
         hooksecurefunc("MerchantFrame_UpdateMerchantInfo", markVendor)
@@ -193,7 +202,7 @@ frame:SetScript("OnEvent", function(self, event, unit)
     if event == "UNIT_PET" and unit ~= "player" then
         return
     end
-    if event ~= "BAG_UPDATE_DELAYED" then
+    if event ~= "BAG_UPDATE_DELAYED" and event ~= "PLAYER_LEVEL_UP" then
         note()
     end
     markVendor()

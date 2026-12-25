@@ -23,7 +23,13 @@ C_SpellBook = {
     GetSpellBookItemInfo = function(slot, bank) assert(bank == 1) return petSpells[slot] end,
 }
 bags = {}
-C_Item = { GetItemCount = function(item) return bags[item] or 0 end }
+level, needs, red = 45, {}, {}
+function UnitLevel() return level end
+C_Item = {
+    GetItemCount = function(item) return bags[item] or 0 end,
+    GetItemInfo = function(item) return "name", "link", 1, 1, needs[item] end,
+}
+C_MerchantFrame = { GetItemInfo = function(i) return { isPurchasable = true, isUsable = not red[goods[i]] } end }
 
 frames = {}
 function CreateFrame(_, _, parent)
@@ -157,6 +163,18 @@ g.who = "Curses"
 g.MerchantFrame.page = 1
 update()
 check("each character's demons are its own", mark(1) == "Waiting")
+
+lua.execute("level = 10 needs = { [16302] = 8, [16316] = 16, [16321] = 4 }")
+update()
+check("one above your level gets no mark at all, not even a bag",
+      mark(1) is not None and mark(2) is None and mark(3) is not None)
+lua.execute("bags[16316] = 1")
+update()
+check("nor a line in its tooltip", mark(2) is None and said(16316) == [])
+lua.execute("level, needs, bags = 45, {}, {} red = { [16321] = true }")
+update()
+check("whatever the game shows red is left alone", mark(1) is not None and mark(3) is None)
+lua.execute("red = {}")
 
 check("every grimoire listed teaches a spell some demon has",
       all(g.Standard.Grimoire(item) is not None for item in range(16302, 16303))
