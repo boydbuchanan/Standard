@@ -890,12 +890,12 @@ check("orders are worked by direction",
       and acts(g, "StandardOrdersButton", "DOWN", "RIGHT") == ["/petaggressive"])
 check("skills: heal up, main ability down, stop left, go right, other abilities in the corners",
       squares(g, "StandardPetButton") == {
-          1: 5, 2: "Health Funnel", 3: 6, 4: "/petpassive\n/petfollow", 6: "/petdefensive\n/petattack",
+          1: 5, 2: "Health Funnel", 3: 6, 4: "/petpassive\n/petfollow", 6: "/petassist\n/petattack",
           7: 7, 8: 4})
 check("by direction", acts(g, "StandardPetButton", "UP") == ["spell Health Funnel"]
       and acts(g, "StandardPetButton", "DOWN") == ["pet 4"]
       and acts(g, "StandardPetButton", "LEFT") == ["/petpassive\n/petfollow"]
-      and acts(g, "StandardPetButton", "RIGHT") == ["/petdefensive\n/petattack"])
+      and acts(g, "StandardPetButton", "RIGHT") == ["/petassist\n/petattack"])
 check("pet skills have their names too",
       [g.named[f"StandardPetButtonCell{i}"].name.value for i in (2, 4, 6, 8)]
       == ["Health Funnel", "Stop", "Go", "Torment"])

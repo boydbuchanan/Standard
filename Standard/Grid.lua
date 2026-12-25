@@ -809,7 +809,7 @@ local function abilityPlaces()
 end
 
 -- Up: heal the pet. Down: the pet's first ability (the first on its bar). Left: stop, passive and
--- follow. Right: go, defensive and attack. Corners: its other abilities, and Feed Pet. A pet square
+-- follow. Right: go, assist and attack. Corners: its other abilities, and Feed Pet. A pet square
 -- points at a place on the pet bar, so it follows whatever pet is out, even one summoned in a fight.
 local function petSkills()
     local _, class = UnitClass("player")
@@ -822,7 +822,7 @@ local function petSkills()
         [2] = learned(HEALS[class]),
         [3] = ability(3),
         [4] = order("Stop", "Ability_Seal", "PET_PASSIVE", "PET_FOLLOW"),
-        [6] = order("Go", "Ability_GhoulFrenzy", "PET_DEFENSIVE", "PET_ATTACK"),
+        [6] = order("Go", "Ability_GhoulFrenzy", "PET_ASSIST", "PET_ATTACK"),
         [7] = ability(4),
         [8] = ability(1),
         [9] = learned(FEED_PET),
