@@ -52,9 +52,19 @@ local NAMED_TABS = {
     CommunitiesFrame = { "ChatTab", "RosterTab", "GuildBenefitsTab", "GuildInfoTab" },
 }
 
-local focusKeys = CreateFrame("Frame")  -- owns the D-pad and A while a window has them
-local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape
-local tabKeys = CreateFrame("Frame")    -- owns the shoulders while there are tabs to turn
+-- The owners of the keys a window takes. The first two are secure, so the game's own code can give
+-- those keys back as a fight starts, whatever has become of ours.
+local function keyOwner()
+    local owner = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    owner:SetAttribute("_onstate-fight", [[ if newstate == "yes" then self:ClearBindings() end ]])
+    RegisterStateDriver(owner, "fight", "[combat] yes; no")
+    return owner
+end
+
+local focusKeys = keyOwner()            -- owns the D-pad and A while a window has them
+local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape, in a fight too
+local tabKeys = keyOwner()              -- owns the shoulders while there are tabs to turn
+local fighting = false                  -- from the first word of a fight: the game may not be locked yet
 local turners, turning = {}, false      -- the secure buttons the shoulders click
 local placing = false                   -- something is picked up, to go on an action bar
 local slots, home = {}, nil             -- the bar buttons the glow can reach, and where it came from
@@ -670,7 +680,7 @@ end
 -- One press of the D-pad. At the edge of a list that has more, the list moves instead of the glow
 -- leaving it.
 function Standard.MoveFocus(dx, dy)
-    if not current or InCombatLockdown() then
+    if not current or fighting or InCombatLockdown() then
         return
     end
     local button = nearest(dx, dy)
@@ -741,18 +751,39 @@ GameMenuFrame:HookScript("OnShow", function(menu)
     end
 end)
 
+-- Which keys were still ours a moment into the last fight, saved for looking into a complaint: it is
+-- written to disk at the next /reload.
+local function record()
+    local db = _G.StandardDB
+    if db then
+        local held = {}
+        for _, key in ipairs({ "PADDLEFT", "PADDUP", "PADDRIGHT", "PADDDOWN", "PAD1", "PAD2",
+            "PADLSHOULDER", "PADRSHOULDER", "1", "7" }) do
+            held[key] = GetBindingAction(key, true)
+        end
+        db.fight = { version = Standard.version, locked = InCombatLockdown(), keys = held }
+    end
+end
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("PLAYER_REGEN_DISABLED")
--- As a fight starts: the last moment keys can be changed.
-frame:SetScript("OnEvent", function()
+frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+frame:SetScript("OnEvent", function(_, event)
+    fighting = event == "PLAYER_REGEN_DISABLED"
     letGo()
-    if Standard.cancel and Standard.BarsOn() then
-        setEscape(true)
+    if fighting then -- the last moment keys can be changed: give them all back, whatever we think we hold
+        ClearOverrideBindings(focusKeys)
+        ClearOverrideBindings(tabKeys)
+        turning = false
+        if Standard.cancel and Standard.BarsOn() then
+            setEscape(true)
+        end
+        C_Timer.After(1, record)
     end
 end)
 -- Every frame, so a second press of B cannot reach a window that has just closed.
 frame:SetScript("OnUpdate", function(_, elapsed)
-    if InCombatLockdown() or not Standard.cancel then
+    if fighting or InCombatLockdown() or not Standard.cancel then
         return
     end
     if not Standard.BarsOn() then

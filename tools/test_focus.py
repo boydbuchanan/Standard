@@ -46,7 +46,10 @@ function SetOverrideBindingClick(owner, _, key, button, mouse)
     SetOverrideBinding(owner, false, key, button .. (mouse and ":" .. mouse or ""))
 end
 function ClearOverrideBindings(owner) overrides[owner] = nil end
-function GetBindingAction(key) return binds[key] or "" end
+function GetBindingAction(key, withOurs) if withOurs and bound(key) then return bound(key) end return binds[key] or "" end
+drivers, later = {}, {}
+function RegisterStateDriver(owner, state, rule) drivers[#drivers + 1] = { owner = owner, state = state, rule = rule } end
+C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
 function bound(key)
     for _, keys in pairs(overrides) do if keys[key] then return keys[key] end end
 end
@@ -272,8 +275,38 @@ g.inCombat = True
 lua.execute("padButtons = {}")
 g.GameMenuFrame.shown = False
 g.inCombat = False
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
 tick()
 check("and they return after it", g.bound("PADDUP") == "StandardFocusUp")
+
+# The game may draw a frame after saying a fight has started and before it is locked.
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+tick()
+check("a frame drawn before the game is locked does not take the keys back",
+      g.bound("PADDUP") is None and g.bound("PAD1") is None and g.bound("PAD2") == "TOGGLEGAMEMENU")
+g.inCombat = True
+tick()
+g.later[len(g.later)]()
+check("what was held in the fight is recorded for later",
+      g.StandardDB.fight["keys"].PADDUP == "" and g.StandardDB.fight["keys"].PAD2 == "TOGGLEGAMEMENU")
+g.inCombat = False
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
+tick()
+check("and the window has them again after it", g.bound("PADDUP") == "StandardFocusUp")
+
+# The backstop: run what the game would run for each secure owner as a fight starts.
+owners = [d.owner for d in g.drivers.values() if d.rule == "[combat] yes; no"]
+run = lua.eval("function(owner) local body = owner.attributes['_onstate-fight']"
+               " owner.ClearBindings = ClearOverrideBindings"
+               " assert(loadstring('local self, newstate = ...\\n' .. body))(owner, 'yes') end")
+for owner in owners:
+    run(owner)
+check("the game's own code can give the D-pad, A and the shoulders back",
+      len(owners) == 2 and g.bound("PADDUP") is None and g.bound("PAD1") is None
+      and g.bound("PADRSHOULDER") is None)
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
+tick()
 g.barsOn = False
 tick()
 check("bars off: nothing of this", g.bound("PADDUP") is None and g.bound("PAD2") is None)
@@ -464,12 +497,14 @@ ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
 check("a fight that starts with nothing open has B as Escape too, for a window opened during it",
       g.bound("PAD2") == g.bound("7") == "TOGGLEGAMEMENU")
 g.inCombat = False
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
 tick()
 check("and after it, with nothing open, B is Cancel again", g.bound("PAD2") is None and g.bound("7") is None)
 g.barsOn = False
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
 check("bars off: a fight takes no key", g.bound("PAD2") is None and g.bound("7") is None)
 g.barsOn = True
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
 
 for opened, closed in (("SomeWindow = window() SomeWindow.shown = true", "SomeWindow = nil"),
                        ("bagsOpen = true", "bagsOpen = false"),
