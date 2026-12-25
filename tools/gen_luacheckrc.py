@@ -26,6 +26,7 @@ EXTRA_READ = [
     "Enum", "Mixin", "CreateFromMixin", "BackdropTemplateMixin",
     "SlashCmdList", "UISpecialFrames", "STANDARD_TEXT_FONT",
     "EditModePresetLayoutManager",  # a table in Blizzard_EditMode
+    "MERCHANT_ITEMS_PER_PAGE", "TooltipDataProcessor",  # the vendor window and tooltips
 ]
 
 lines = []

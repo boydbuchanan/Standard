@@ -25,7 +25,7 @@ local ADDON = ...
 local Standard = {}
 _G.Standard = Standard
 
-Standard.version = "0.34" -- keep in step with Standard.toc
+Standard.version = "0.35" -- keep in step with Standard.toc
 Standard.commands = {}   -- other files in this addon add "/std <word>" commands here
 
 local MODES = { big = "Big", compact = "Compact" }
