@@ -7,7 +7,7 @@ local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 6 -- raise this when a layout changes, and it is written again
+local VERSION = 7 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
@@ -32,7 +32,7 @@ local COMMON = { -- the same in all three, unless one says otherwise below
     { 6, 2, "TOPRIGHT", "TOPRIGHT", -276, 0, set = { [0] = 0, [1] = 0, [2] = 0, [4] = 8, [5] = 5, [6] = 5, [10] = 1 } },
     { 6, 3, "TOP", "TOP", 0, -25, default = true, set = { [0] = 0, [1] = 0, [2] = 1, [3] = 11, [5] = 5, [6] = 5, [8] = 0, [9] = 1 } },
     { 7, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
-    { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 32, 150, set = { [0] = 4, [1] = 33, [2] = 1, [3] = 20 } },
+    { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 34, 153.8, set = { [0] = 5, [1] = 0, [2] = 3, [3] = 0 } },
     { 9, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
     { 10, nil, "TOPLEFT", "TOPLEFT", 16, -116, default = true },
     { 11, nil, "TOP", "TOP", 0, 0 },
@@ -74,12 +74,14 @@ local KINDS = {
         { 0, 13, "BOTTOM", "BOTTOM", 0, 121, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
         { 25, nil, "BOTTOM", "BOTTOM", 0, 121 },
         { 15, 1, "BOTTOM", "BOTTOM", 0, 50, set = { [3] = 10 } },
-        { 29, 1, "BOTTOMLEFT", "TOPLEFT", 0, 4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 2, "TOPRIGHT", "BOTTOMRIGHT", 0, -4, to = "SwingTimerRangedFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 29, 3, "BOTTOM", "BOTTOM", -481.8, 482, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 1, "TOP", "TOP", -831.5, -282, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerMainHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
+        { 29, 3, "TOPRIGHT", "BOTTOMRIGHT", 0, -4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
         { 3, 1, "TOPLEFT", "TOPLEFT", 104, -168, set = { [1] = 1, [16] = 0 } },
         { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 0 } },
         { 3, 3, "BOTTOMRIGHT", "BOTTOMLEFT", 31.5, 4, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
+        { 3, 8, "BOTTOM", "BOTTOM", -262, 116, set = { [16] = 0 } }, -- the pet frame
+        { 14, nil, "BOTTOMRIGHT", "TOPRIGHT", 0.3, 3.7, to = "MultiBarBottomRight", set = { [0] = 0, [1] = 0, [2] = 2 } }, -- bag bar
     },
     -- Each bar is the middle of its pad (Clusters.lua draws them).
     pads = {
@@ -97,6 +99,9 @@ local KINDS = {
         { 29, 3, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
         { 3, 4, "TOPLEFT", "TOPLEFT", 25.3, -151.7, set = { [4] = 0, [5] = 0, [6] = 0, [10] = 26, [11] = 8, [12] = 0, [14] = 1, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
         { 13, nil, "BOTTOMLEFT", "BOTTOMLEFT", 125.1, 31.4, set = { [0] = 0, [1] = 0, [2] = 6 } },
+        { 3, 8, "RIGHT", "RIGHT", -1264.7, -552.3, set = { [16] = 0 } },
+        { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 32, 150, set = { [0] = 5, [1] = 0, [2] = 3, [3] = 0 } },
+        { 14, nil, "RIGHT", "RIGHT", -628.4, -551, set = { [0] = 0, [1] = 0, [2] = 2 } },
     },
 }
 -- Action Bars in Active, where it differs: one row, drawn on bar 1, over the XP bar at the very
@@ -120,7 +125,9 @@ local ACTIVE = {
     { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 2 } },
     { 3, 3, "BOTTOMLEFT", "TOPLEFT", 4.5, -26, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
     { 3, 8, "BOTTOMRIGHT", "TOPRIGHT", 4, -2, to = "MainActionBar", set = { [16] = 0 } },
-    { 13, nil, "LEFT", "LEFT", 0, -211.3, set = { [0] = 0, [1] = 0, [2] = 6 } },
+    { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 33.4, 125.9, set = { [0] = 4, [1] = 33, [2] = 1, [3] = 20 } },
+    { 14, nil, "BOTTOMRIGHT", "TOPRIGHT", 0.2, 3.8, to = "MainStatusTrackingBarContainer", set = { [0] = 0, [1] = 0, [2] = 3 } },
+    { 13, nil, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = XP, set = { [0] = 0, [1] = 0, [2] = 6 } },
 }
 
 -- The rows of each list, a later one taking the place of an earlier one for the same thing.
