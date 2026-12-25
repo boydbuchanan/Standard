@@ -64,6 +64,7 @@ end
 local focusKeys = keyOwner()            -- owns the D-pad and A while a window has them
 local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape, in a fight too
 local tabKeys = keyOwner()              -- owns the shoulders while there are tabs to turn
+local itemKeys = keyOwner()             -- owns X and Y while the glow is on a bag slot
 local fighting = false                  -- from the first word of a fight: the game may not be locked yet
 local turners, turning = {}, false      -- the secure buttons the shoulders click
 local placing = false                   -- something is picked up, to go on an action bar
@@ -71,6 +72,8 @@ local slots, home = {}, nil             -- the bar buttons the glow can reach, a
 local cursor, press                     -- the glow, and the secure button A clicks
 local current, buttons = nil, {}        -- the lit button, and all the window's
 local pressing                          -- the mouse button A is bound to press with
+local onSlot = false                    -- X and Y are the item's
+local lastSquare                        -- the bag square last lit: where to go back to after a list
 local escaping = false
 local closing                           -- the close button the Cancel icon clicks
 local windowCount, elapsedSince = 0, 0
@@ -84,8 +87,14 @@ local function usable(frame)
         and not (frame.IsForbidden and frame:IsForbidden()) and frame:IsShown()
 end
 
+-- The game's own controller interface works the game's windows itself. Two sets of hands on the D-pad
+-- send the highlight all over, so then only our own windows are ours to move in.
+local function gamepadUI()
+    return _G.InputUtil ~= nil and _G.InputUtil.IsGamepadUIEnabled() == true
+end
+
 -- The windows that are up. A list or a popup is answered first, so it is then the only one.
-local function openWindows()
+local function allWindows()
     local list, seen = {}, {}
     local function add(frame)
         if usable(frame) and not seen[frame] then
@@ -131,6 +140,20 @@ local function closeButtonOf(window)
     return window.CloseButton or window.ClosePanelButton or (name and _G[name .. "CloseButton"])
 end
 
+local function openWindows()
+    local list = allWindows()
+    if not gamepadUI() then
+        return list
+    end
+    local ours = {}
+    for _, window in ipairs(list) do
+        if (window:GetName() or ""):find("^Standard") then
+            ours[#ours + 1] = window
+        end
+    end
+    return ours
+end
+
 -- What clicking the Cancel icon should press: the first window's close button, or a popup's "no".
 local function closeTarget(windows)
     for _, window in ipairs(windows) do
@@ -148,6 +171,9 @@ end
 -- The controller's own Cancel stops a cast or drops the target, but closes nothing. So while anything
 -- is up they are Escape itself; otherwise they are Cancel, which never opens the Game Menu.
 local function somethingToClose(windows)
+    if gamepadUI() then -- the game's own B does the rest
+        return windows[1] ~= nil
+    end
     if windows[1] or up(WorldMapFrame) or IsAnyBagOpen() then
         return true
     end
@@ -300,27 +326,6 @@ local function closestTo(list, fromX, fromY)
     return best
 end
 
--- The nearest button that way, favouring the ones straight ahead.
-local function nearest(dx, dy)
-    local fromX, fromY = spot(current)
-    local best, score
-    for _, button in ipairs(buttons) do
-        if button ~= current then
-            local x, y = spot(button)
-            local along = (x - fromX) * dx + (y - fromY) * dy
-            local across = math.abs((x - fromX) * dy) + math.abs((y - fromY) * dx)
-            if along > 1 and (not score or along + 2 * across < score) then
-                best, score = button, along + 2 * across
-            end
-        end
-    end
-    return best
-end
-
-local function merchantGoods(button)
-    return (button:GetName() or ""):find("^MerchantItem%d+ItemButton$") ~= nil
-end
-
 -- Only a slot of the bags. Every item button in the game answers "which bag?" (the buy-back button,
 -- your equipment, loot), so it is the bags' own answer that is looked for.
 local function bagGoods(button)
@@ -329,9 +334,53 @@ local function bagGoods(button)
         and button:GetID() > 0
 end
 
+local function isSquare(button)
+    return bagGoods(button) or button.standardCell == true
+end
+
+-- The nearest button that way, favouring the ones straight ahead. Between squares of the bags it is
+-- stricter: sideways never leaves the row, and up or down goes one row at a time.
+local function nearest(dx, dy)
+    local fromX, fromY = spot(current)
+    local best, score, square, first, second
+    local inGrid = isSquare(current)
+    local half = math.max(18 * current:GetEffectiveScale(), 1)
+    for _, button in ipairs(buttons) do
+        if button ~= current then
+            local x, y = spot(button)
+            local along = (x - fromX) * dx + (y - fromY) * dy
+            local across = math.abs((x - fromX) * dy) + math.abs((y - fromY) * dx)
+            if along > 1 then
+                if inGrid and isSquare(button) then
+                    local a, b = along, across
+                    if dx ~= 0 then
+                        a, b = across < half and along or nil, 0
+                    elseif along <= half then
+                        a = nil -- the same row, a touch higher or lower
+                    end
+                    if a and (not first or a < first - 1 or (a < first + 1 and b < second)) then
+                        square, first, second = button, a, b
+                    end
+                elseif not score or along + 2 * across < score then
+                    best, score = button, along + 2 * across
+                end
+            end
+        end
+    end
+    return square or best
+end
+
+local function merchantGoods(button)
+    return (button:GetName() or ""):find("^MerchantItem%d+ItemButton$") ~= nil
+end
+
 -- Goods in a shop or a bag are bought, sold and used with the right button.
 local function mouseFor(button)
-    if merchantGoods(button) or bagGoods(button) or button.GetBankTabID then
+    local slot = bagGoods(button)
+    if slot and GetCursorInfo() then
+        return "LeftButton"
+    end
+    if slot or merchantGoods(button) or button.GetBankTabID then
         return "RightButton"
     end
     return "LeftButton"
@@ -390,7 +439,99 @@ local function aim(ours, target)
     ours:SetAttribute("clickbutton", click and target or nil)
 end
 
+-- X picks up the item, or puts down what is held; Y offers what else can be done with it.
+local ITEM_KEYS = { StandardItemMove = { "PAD3", "5" }, StandardItemMore = { "PAD4", "6" } }
+
+local function setItemKeys(want)
+    if want == onSlot then
+        return
+    end
+    onSlot = want
+    ClearOverrideBindings(itemKeys)
+    if want then
+        for name, keys in pairs(ITEM_KEYS) do
+            for _, key in ipairs(keys) do
+                SetOverrideBindingClick(itemKeys, true, key, name)
+            end
+        end
+    end
+end
+
+local function moveItem()
+    if current and bagGoods(current) and not InCombatLockdown() then
+        C_Container.PickupContainerItem(current:GetBagID(), current:GetID())
+    end
+end
+
+-- A menu of the game's kind, beside the slot. The D-pad and A work it like any other list.
+local function listBeside(button, fill)
+    local menu = MenuUtil.CreateContextMenu(cursor, function(_, root) fill(root) end)
+    if menu and menu.SetPoint then
+        menu:ClearAllPoints()
+        menu:SetPoint("BOTTOMRIGHT", button, "TOPLEFT", 0, 0)
+    end
+end
+
+local function sameItem(bag, slot, was)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    return info ~= nil and info.itemID == was.itemID and info.stackCount == was.stackCount
+        and not info.isLocked and not GetCursorInfo()
+end
+
+local function askDelete(button, bag, slot, info)
+    listBeside(button, function(root)
+        local count = (info.stackCount or 1) > 1 and " x" .. info.stackCount or ""
+        root:CreateTitle("Delete " .. (info.hyperlink or "this") .. count .. "?")
+        root:CreateButton("Keep", function() end)
+        root:CreateButton("Delete", function()
+            if sameItem(bag, slot, info) then -- only what was asked about
+                C_Container.PickupContainerItem(bag, slot)
+                if CursorHasItem() then
+                    DeleteCursorItem()
+                end
+            end
+        end)
+    end)
+end
+
+local function itemMenu()
+    local button = current
+    if not button or not bagGoods(button) or InCombatLockdown() or GetCursorInfo() then
+        return
+    end
+    local bag, slot = button:GetBagID(), button:GetID()
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    if not info then
+        return
+    end
+    listBeside(button, function(root)
+        root:CreateTitle(info.hyperlink or "Item")
+        root:CreateButton("Move", function()
+            if sameItem(bag, slot, info) then
+                C_Container.PickupContainerItem(bag, slot)
+            end
+        end)
+        if (info.stackCount or 1) > 1 then
+            root:CreateButton("Split in half", function()
+                if sameItem(bag, slot, info) then
+                    C_Container.SplitContainerItem(bag, slot, math.floor(info.stackCount / 2))
+                end
+            end)
+        end
+        -- Rare things and better the game makes you type a word to destroy: not two presses here.
+        if (info.quality or 0) < 3 then
+            root:CreateButton("Delete...", function()
+                C_Timer.After(0, function() askDelete(button, bag, slot, info) end) -- after this list shuts
+            end)
+        end
+    end)
+end
+
 local function focus(button)
+    setItemKeys(bagGoods(button) and not slots[button] or false)
+    if isSquare(button) then
+        lastSquare = button
+    end
     local slot = slots[button]
     local target = slot and "StandardPlaceButton" or "StandardSelectButton"
     local mouse = slot and "LeftButton" or mouseFor(button)
@@ -538,6 +679,7 @@ local function release()
     current, buttons, pressing, home, slots = nil, {}, nil, nil, {}
     Standard.focused = nil
     cursor:Hide()
+    setItemKeys(false)
     ClearOverrideBindings(focusKeys)
     ClearOverrideBindings(tabKeys)
     turning = false
@@ -576,6 +718,11 @@ local function build()
             PlaceAction(current.action) -- what was there, if anything, is now picked up
         end
     end)
+    for name, act in pairs({ StandardItemMove = moveItem, StandardItemMore = itemMenu }) do
+        local button = CreateFrame("Button", name, UIParent)
+        button:RegisterForClicks("AnyDown")
+        button:SetScript("OnClick", act)
+    end
     for _, way in ipairs(MOVES) do
         local button = CreateFrame("Button", "StandardFocus" .. way.name, UIParent)
         button:RegisterForClicks("AnyDown")
@@ -648,6 +795,9 @@ local function scan(windows)
         end
     end
     Standard.focused = true
+    if not lit and lastSquare and isIn(found, lastSquare) then
+        lit = lastSquare -- its own list has shut: stay on the item
+    end
     focus(lit or startingAt(content) or found[1])
 end
 
@@ -789,8 +939,10 @@ frame:SetScript("OnEvent", function(_, event)
     if fighting then -- the last moment keys can be changed: give them all back, whatever we think we hold
         ClearOverrideBindings(focusKeys)
         ClearOverrideBindings(tabKeys)
+        ClearOverrideBindings(itemKeys)
+        onSlot = false
         turning = false
-        if Standard.cancel and Standard.BarsOn() then
+        if Standard.cancel and Standard.BarsOn() and not gamepadUI() then
             setEscape(true)
         end
         C_Timer.After(1, record)

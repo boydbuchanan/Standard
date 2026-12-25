@@ -302,7 +302,7 @@ run = lua.eval("function(owner) local body = owner.attributes['_onstate-fight']"
 for owner in owners:
     run(owner)
 check("the game's own code can give the D-pad, A and the shoulders back",
-      len(owners) == 2 and g.bound("PADDUP") is None and g.bound("PAD1") is None
+      len(owners) == 3 and g.bound("PADDUP") is None and g.bound("PAD1") is None
       and g.bound("PADRSHOULDER") is None)
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
@@ -520,6 +520,122 @@ g.binds["7"] = "SOMETHINGELSE"
 lua.execute("bagsOpen = true")
 tick()
 check("a key of your own on 7 is not taken", g.bound("7") is None and g.bound("PAD2") == "TOGGLEGAMEMENU")
+
+# A grid of bag slots: a square at a time, by row and column.
+lua.execute("""
+barsOn, inCombat, openMenu, bagsOpen = true, false, nil, false
+for _, frame in ipairs(frames) do if frame.name and _G[frame.name] == frame then frame.shown = false end end
+panels = {}
+ContainerFrameCombinedBags = window("ContainerFrameCombinedBags")
+ContainerFrameCombinedBags.shown = true
+grid = {}
+local function slot(row, column)
+    local b = button(ContainerFrameCombinedBags, nil, column * 42, 500 - row * 42)
+    b.GetBagID, b.id = ContainerFrameItemButtonMixin.GetBagID, row * 10 + column
+    grid[row * 10 + column] = b
+    return b
+end
+slot(1, 3) slot(1, 4)                           -- a part row, on the right
+slot(2, 1) slot(2, 2) slot(2, 3) slot(2, 4)
+sidetab = button(ContainerFrameCombinedBags, "SomeSideTab", 230, 470)
+used, moved, split, menus, later = {}, nil, nil, {}, {}
+C_Container = {
+    PickupContainerItem = function(bag, s) moved = s held = "item" end,
+    SplitContainerItem = function(bag, s, n) split = n end,
+    GetContainerItemInfo = function(bag, s)
+        if s == 24 then return { itemID = 9, stackCount = 6, quality = 1, hyperlink = "Cloth" } end
+        if s == 23 then return { itemID = 8, stackCount = 1, quality = 4, hyperlink = "Ring" } end
+    end,
+}
+MenuUtil = { CreateContextMenu = function(owner, fill)
+    local entries = {}
+    fill(owner, { CreateTitle = function(_, t) entries.title = t end,
+        CreateButton = function(_, text, fn) entries[#entries + 1] = { text = text, fn = fn } entries[text] = fn end })
+    menus[#menus + 1] = entries
+    return {}
+end }
+function CursorHasItem() return held ~= nil end
+deleted = 0
+function DeleteCursorItem() deleted = deleted + 1 held = nil end
+""")
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
+tick()
+
+
+def on(n):
+    return g.rawequal(lit(), g.grid[n])
+
+
+def move(way):
+    named = g.named["StandardFocus" + way]
+    named.scripts.OnClick(named)
+
+
+def go(n):
+    for _ in range(3):
+        move("Up")
+    for _ in range(5):
+        move("Left")
+    if n // 10 == 2:
+        move("Down")
+        for _ in range(3):
+            move("Left")
+    for _ in range(4):
+        if not on(n):
+            move("Right")
+
+
+go(21)
+move("Right")
+check("right goes one square along the row", on(22))
+move("Up")
+check("up goes one row, to the nearest square of it", on(13))
+move("Left")
+check("left at the end of a part row stays put", on(13))
+move("Down")
+check("and down is the row below", on(23))
+move("Right")
+move("Right")
+check("right at the end of a row reaches the side tab", g.rawequal(lit(), g.sidetab))
+check("X and Y are only the items' on a slot", g.bound("PAD3") is None and g.bound("PAD4") is None)
+go(24)
+check("on a slot, X and Y are the item's", g.bound("PAD3") == "StandardItemMove" and g.bound("PAD4") == "StandardItemMore"
+      and g.bound("5") == "StandardItemMove" and g.bound("6") == "StandardItemMore")
+
+
+def hit(name):
+    named = g.named[name]
+    named.scripts.OnClick(named)
+
+
+hit("StandardItemMore")
+menu = g.menus[1]
+check("Y offers move, split and delete", [menu[i].text for i in range(1, 4)] == ["Move", "Split in half", "Delete..."])
+menu["Split in half"]()
+check("split takes half", g.split == 3)
+menu["Delete..."]()
+lua.execute("for _, fn in ipairs(later) do fn() end later = {}")
+ask = g.menus[2]
+check("delete asks first, keep on top", "Cloth x6" in ask.title and ask[1].text == "Keep" and g.deleted == 0)
+ask["Delete"]()
+check("and then deletes that stack", g.deleted == 1 and g.moved == 24)
+go(23)
+hit("StandardItemMore")
+check("a rare item is not deleted from here", g.menus[3]["Delete..."] is None and g.menus[3]["Move"] is not None)
+hit("StandardItemMove")
+tick()
+check("X picks it up, and A then puts down", g.moved == 23 and g.bound("PAD1").endswith("LeftButton"))
+lua.execute("held = nil")
+tick()
+lua.execute("""
+list = window("SomeList") list.shown = true
+button(list, "ListEntry", 400, 100)
+openMenu = list
+""")
+tick()
+lua.execute("openMenu, list.shown = nil, false")
+tick()
+check("when a list shuts, the glow is back on the item", on(23))
 
 print()
 if failures:

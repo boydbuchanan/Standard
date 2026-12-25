@@ -53,11 +53,24 @@ function frame(name)
     return f
 end
 fonts = {}
-function CreateFrame(_, name)
+function CreateFrame(_, name, _, template)
     local f = frame(name)
     if name then named[name] = f _G[name] = f end
+    if template == "ContainerFrameItemButtonTemplate" then
+        function f:SetBagID(id) self.bag = id end
+        function f:SetID(id) self.slot = id end
+        function f:GetBagID() return self.bag end
+        function f:GetID() return self.slot end
+    end
     return f
 end
+gamepad = false
+InputUtil = { IsGamepadUIEnabled = function() return gamepad end }
+filled = {}
+ContainerFrameMixin = { UpdateItems = function(self)
+    filled = {}
+    for _, button in self:EnumerateValidItems() do filled[#filled + 1] = button.bag .. ":" .. button.slot end
+end }
 function hooksecurefunc(a, b, c)
     local owner, key, fn = a, b, c
     if type(a) == "string" then owner, key, fn = _G, a, b end
@@ -164,6 +177,7 @@ function bags:GetRows() return math.ceil(#buttons / 10) end
 function bags:CalculateHeight() return self:GetRows() * 42 - 5 + 100 end
 function bags:UpdateItemLayout() end
 function bags:UpdateSearchBox() BagItemSearchBox:SetWidth(330) end
+function bags:UpdateAddSlots() self.AddSlotsButton:Show() end
 function UpdateContainerFrameAnchors()
     bags:ClearAllPoints()
     bags:SetPoint("BOTTOMRIGHT", nil, "BOTTOMRIGHT", -10, 85)
@@ -214,7 +228,7 @@ def load():
     fire("PLAYER_ENTERING_WORLD")
     function button(bag, slot) for _, b in ipairs(buttons) do if b.bag == bag and b.slot == slot then return b end end end
     function place(bag, slot) local p = button(bag, slot).points[1] return p[4], p[5] end
-    function seen(bag, slot) local b = button(bag, slot) return b.alpha == 1 and b.mouse end
+    function seen(bag, slot) return button(bag, slot).shown end
     function headingText()
         for _, f in ipairs(fonts) do
             if f.shown and type(f.text) == "string" and f.text:find("Quiver") then return f.text end
@@ -245,7 +259,7 @@ tall = g.ContainerFrameCombinedBags.height
 # rows: 1 quiver + heading + 3 for 24 slots
 check("the window is as tall as what is in it, and the equipped bags",
       tall == (g.ContainerFrameCombinedBags.CalculateHeight(g.ContainerFrameCombinedBags)
-               - (4 * 42 - 5) + (42 + 16 + 3 * 42 - 5) + 36))
+               - (4 * 42 - 5) + (42 + 16 + 3 * 42 - 5) + 44))
 check("room is made for the tabs", g.ContainerFrameCombinedBags.points[1][4] == -60)
 check("and the search box for the junk button", g.BagItemSearchBox.width == 294)
 
@@ -269,6 +283,14 @@ check("back on Bags every open slot shows", g.seen(0, 2) and g.seen(2, 1) and g.
 # The equipped bags.
 check("a row of the equipped bags, the reagent slot too",
       all(g.named["StandardBagsSlot%d" % i] is not None for i in range(6)))
+def corner(n):
+    p = g.named["StandardBagsSlot%d" % n].points[1]
+    return (p[4], p[5])
+
+
+check("on the same columns as the items, over them",
+      [corner(n)[0] for n in range(6)] == [-(9 - n) * 42 for n in range(6)]
+      and corner(0)[1] == 4 + (42 + 16 + 3 * 42 - 5) + 5)
 check("with the room left, and the arrows in the quiver",
       g.named["StandardBagsSlot1"].count.text == 6 and g.named["StandardBagsSlot2"].count.text == 255)
 lua.execute("named.StandardBagsSlot1.scripts.OnClick()")
@@ -309,6 +331,44 @@ check("off: every slot is the game's again", g.seen(0, 17) and g.seen(0, 1))
 lua.execute("ContainerFrameCombinedBags:Hide() open()")
 check("off: the window is left alone", g.ContainerFrameCombinedBags.points[1][4] == -10
       and g.BagItemSearchBox.width == 330 and len(g.button(0, 1).points) == 0)
+
+# The reagent slot: the game keeps that bag in a window of its own, so we make its slots.
+lua, g = load()
+lua.execute("""
+size[5] = 4
+items[5] = { [1] = { 4, 7 } }
+ContainerFrame2 = frame("ContainerFrame2")
+function ContainerFrame2:GetID() return 5 end
+function GetBagNameFor() end
+open()
+""")
+
+
+def ours(slot):
+    return g.named["StandardBagsReagent%d" % slot]
+
+
+check("the reagent bag's slots are made, and filled by the game's own code",
+      all(ours(i) is not None and ours(i).shown for i in range(1, 5))
+      and sorted(g.filled.values()) == ["5:1", "5:2", "5:3", "5:4"])
+check("in a part of their own at the bottom",
+      ours(4).points[1][5] == 4 and ours(1).points[1][4] == -3 * 42 and g.button(2, 6).points[1][5] > 4)
+check("and the game's window for that bag is out of sight",
+      g.ContainerFrame2.alpha == 0 and g.ContainerFrame2.points[1][3] == "BOTTOMLEFT")
+lua.execute("tab(4)")
+check("its reagents are under Reagents too", ours(1).shown and not ours(2).shown)
+lua.execute("tab(1) size[5] = 0 fire('BAG_UPDATE_DELAYED')")
+check("the bag taken out: its slots go", not ours(1).shown and not ours(4).shown)
+
+# The game's own controller interface: its layout is left as it is.
+lua, g = load()
+lua.execute("gamepad = true size[5] = 4 open() bags = ContainerFrameCombinedBags bags:UpdateAddSlots()")
+check("gamepad interface: nothing is moved",
+      len(g.button(0, 1).points) == 0 and len(g.button(2, 6).points) == 0 and g.named["StandardBagsReagent1"] is None
+      and g.ContainerFrameCombinedBags.points[1][4] == -10 and g.BagItemSearchBox.width == 330)
+check("only the locked slots and the + are put away",
+      not g.seen(0, 17) and not g.seen(0, 20) and g.seen(0, 1)
+      and not g.ContainerFrameCombinedBags.AddSlotsButton.shown)
 
 print()
 print("all passed" if not failed else "%d FAILED" % failed)
