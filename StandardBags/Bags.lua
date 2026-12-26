@@ -4,7 +4,7 @@
 --   * Your equipped bags in a row at the bottom, with the room left in each (arrows in a quiver).
 --   * A quiver, a profession bag or the bag in the reagent slot gets a part of its own, under its name.
 --   * The locked slots are put away, and the green + sits by your money.
---   * A button by the sort button offers the cheapest things, to delete one at a time.
+--   * A button by the sort button offers the cheapest junk, stack and reagent, to delete.
 -- The slots are the game's own buttons, only moved or hidden, so using, selling and dragging work as
 -- they always did. The game keeps the reagent bag in a window of its own, so its slots here are ones
 -- we make from the game's own pattern. Nothing is written into the game's frames.
@@ -356,33 +356,20 @@ end
 
 -- Deleting ---------------------------------------------------------------------
 
--- Three things are offered: the cheapest junk, the cheapest white thing, and the cheapest of anything.
--- Cheapest is by what a full stack of it would sell for: one leaf can grow into a stack worth having.
--- Never offered: quest things, anything rare or better, bags, white weapons (the professions' tools),
--- what is in a quiver, or what no vendor buys unless it is junk. Nor the best food, drink, bandage and
--- healing or mana potion you can use, any other food or drink that is not poor, or a stack your pet eats.
-local CHOICES = {
-    { name = "Junk", none = "No junk left", takes = function(quality) return quality == 0 end },
-    { name = "White", none = "No white items to spare", takes = function(quality) return quality == 1 end },
-    { name = "Anything", none = "Nothing else to spare", takes = function() return true end },
+-- Three things are offered: the cheapest junk, the cheapest reagent, and the cheapest stack of anything
+-- else. Cheapest is by what a full stack of it would sell for, so one leaf is not taken for less than a
+-- junk sword. Never offered: quest things, anything rare or better, bags, white weapons (the
+-- professions' tools), what is in a quiver, or what no vendor buys unless it is junk.
+local function isReagent(stack)
+    return stack.class == REAGENT or stack.class == TRADEGOODS
+end
+
+local CHOICES = { -- in the order shown
+    { name = "Junk", none = "No junk left", takes = function(stack) return stack.quality == 0 end },
+    { name = "Stack", none = "Nothing else to spare", takes = function() return true end },
+    { name = "Reagent", none = "No reagents to spare", takes = isReagent },
 }
-local KEPT = { food = true, drink = true, bandage = true, health = true, mana = true } -- the best stays
-local TIERS = { 1, 5, 15, 25, 35, 45 } -- the levels food and drink come at
-
-local function tier(level)
-    local at = 1
-    for i, from in ipairs(TIERS) do
-        if level >= from then
-            at = i
-        end
-    end
-    return at
-end
-
--- Food or drink two steps or more below what you could be having.
-local function poor(needed)
-    return tier(UnitLevel("player")) - tier(needed) >= 2
-end
+local PICK = { 1, 3, 2 } -- "anything else" picks last
 
 -- Every stack carried, but for what is in a quiver. One whose price is not known yet is left out.
 local function stacks()
@@ -391,7 +378,7 @@ local function stacks()
         for slot = 1, isQuiver(bag) and 0 or C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if info then
-                local _, _, _, itemLevel, needed, _, _, most, _, _, price, class =
+                local _, _, _, _, _, _, _, most, _, _, price, class =
                     C_Item.GetItemInfo(info.hyperlink or info.itemID)
                 if price then
                     local count = info.stackCount or 1
@@ -399,8 +386,7 @@ local function stacks()
                     price = info.hasNoValue and 0 or price
                     list[#list + 1] = { bag = bag, slot = slot, id = info.itemID, count = count,
                         link = info.hyperlink, icon = info.iconFileID, quality = info.quality or 1,
-                        locked = info.isLocked, class = class, needed = needed or 0, level = itemLevel or 0,
-                        kind = Standard.ItemKind(info.itemID), most = most, price = price, value = price * most }
+                        locked = info.isLocked, class = class, worth = price * count, full = price * most }
                 end
             end
         end
@@ -408,71 +394,38 @@ local function stacks()
     return list
 end
 
--- The best you can use of each kind that is kept.
-local function bestOfEach(list)
-    local best, level = {}, UnitLevel("player")
-    for _, stack in ipairs(list) do
-        if KEPT[stack.kind] and stack.needed <= level then
-            local top = best[stack.kind]
-            if not top or stack.needed > top.needed or (stack.needed == top.needed and stack.level > top.level) then
-                best[stack.kind] = stack
-            end
-        end
-    end
-    return best
-end
-
--- The fullest stack your pet will eat.
-local function petStack(list)
-    local eats = C_PetInfo and C_PetInfo.CanPetEatItem
-    local fullest
-    for _, stack in ipairs(list) do
-        if eats and eats(stack.id) and (not fullest or stack.count > fullest.count) then
-            fullest = stack
-        end
-    end
-    return fullest
-end
-
-local function spare(stack, best, pet)
+local function spare(stack)
     local class, quality = stack.class, stack.quality
-    if stack.locked or gone[stack.bag * 100 + stack.slot] or stack == pet or quality > 2
-        or class == CONTAINER or class == QUIVER or class == QUEST or (class == WEAPON and quality == 1)
-        or (stack.price == 0 and quality ~= 0) then
+    if stack.locked or gone[stack.bag * 100 + stack.slot] or quality > 2 or class == CONTAINER
+        or class == QUIVER or class == QUEST or (class == WEAPON and quality == 1)
+        or (stack.full == 0 and quality ~= 0) then
         return false
     end
     local quest = C_Container.GetContainerItemQuestInfo(stack.bag, stack.slot)
-    if quest and (quest.isQuestItem or quest.questID) then
-        return false
-    end
-    if best[stack.kind] and best[stack.kind].id == stack.id then
-        return false
-    end
-    return (stack.kind ~= "food" and stack.kind ~= "drink") or poor(stack.needed)
+    return not (quest and (quest.isQuestItem or quest.questID))
 end
 
 -- What each of the three lines offers, no stack on two of them.
 local function choices()
-    local list = stacks()
-    local best, pet, open = bestOfEach(list), petStack(list), {}
-    for order, stack in ipairs(list) do
-        if spare(stack, best, pet) then
+    local open = {}
+    for order, stack in ipairs(stacks()) do
+        if spare(stack) then
             stack.order = order
             open[#open + 1] = stack
         end
     end
     table.sort(open, function(a, b)
-        if a.value ~= b.value then
-            return a.value < b.value
+        if a.full ~= b.full then
+            return a.full < b.full
         elseif a.count ~= b.count then
             return a.count < b.count
         end
         return a.order < b.order
     end)
     local picked, taken = {}, {}
-    for n, line in ipairs(CHOICES) do
+    for _, n in ipairs(PICK) do
         for _, stack in ipairs(open) do
-            if not taken[stack] and line.takes(stack.quality) then
+            if not taken[stack] and CHOICES[n].takes(stack) then
                 picked[n], taken[stack] = stack, true
                 break
             end
@@ -497,8 +450,7 @@ local function showChoices(picked)
         if item then
             row.icon:SetTexture(item.icon)
             row.name:SetText((item.link or "Item") .. (item.count > 1 and " x" .. item.count or ""))
-            row.worth:SetText(CHOICES[n].name .. (item.most > 1 and ": a full stack sells for " or ": sells for ")
-                .. coins(item.value))
+            row.worth:SetText(CHOICES[n].name .. ": sells for " .. coins(item.worth))
         else
             row.name:SetText(CHOICES[n].none)
             row.worth:SetText("")

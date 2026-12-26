@@ -305,7 +305,7 @@ run = lua.eval("function(owner) local body = owner.attributes['_onstate-fight']"
 for owner in owners:
     run(owner)
 check("the game's own code can give the D-pad, A and the shoulders back",
-      len(owners) == 3 and g.bound("PADDUP") is None and g.bound("PAD1") is None
+      len(owners) == 4 and g.bound("PADDUP") is None and g.bound("PAD1") is None
       and g.bound("PADRSHOULDER") is None)
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
@@ -647,19 +647,34 @@ lua.execute("topbutton = button(ContainerFrameCombinedBags, 'SomeJunkButton', 20
 tick()
 check("the bags open on their first item", on(13))
 
-# A trigger held: the controller is the action bars'; let go, and it is back where it was.
+# A trigger held in the bags: the glow goes to the buttons over them, and back when it is let go.
+lua.execute("junk = button(ContainerFrameCombinedBags, 'StandardBagsJunkButton', 84, 560)"
+            " sorter = button(ContainerFrameCombinedBags, 'BagItemAutoSortButton', 126, 560)")
+tick()
 go(23)
-for held in ("shift", "alt"):
+for held, mods in (("shift", "SHIFT-"), ("alt", "ALT-")):
     lua.execute(held + " = true")
     tick()
-    check(held + " held: the D-pad, A, X and Y are the bars' again",
-          g.bound("PADDUP") is None and g.bound("PAD1") is None and g.bound("PAD3") is None
-          and g.Standard.focused is None)
+    check(held + " held: the glow is on the junk button", g.rawequal(lit(), g.junk) and g.Standard.swapped)
+    check(held + " held: the D-pad and A are the glow's, trigger and all",
+          g.bound(mods + "PADDRIGHT") == "StandardFocusRight" and g.bound(mods + "PADDUP") == "StandardFocusUp"
+          and g.bound(mods + "PAD1") == "StandardSelectButton:LeftButton"
+          and g.bound(mods + "8") == "StandardSelectButton:LeftButton" and g.bound("PAD3") is None)
+    move("Right")
+    check(held + " held: right is the sort button", g.rawequal(lit(), g.sorter))
+    move("Down")
+    check(held + " held: down does not leave the buttons", g.rawequal(lit(), g.sorter))
     tick()
+    check(held + " still held: the glow stays where it was put", g.rawequal(lit(), g.sorter))
     lua.execute(held + " = false")
     tick()
-    check(held + " let go: the glow is back on the same square", on(23) and g.bound("PADDUP") == "StandardFocusUp"
-          and g.bound("PAD3") == "StandardItemMove")
+    check(held + " let go: the glow is back on the same square", on(23) and g.bound(mods + "PADDUP") is None
+          and g.bound("PAD3") == "StandardItemMove" and not g.Standard.swapped)
+lua.execute("junk.shown, sorter.shown = false, false shift = true")
+tick()
+check("a window without those buttons is left as it is", on(23) and g.bound("SHIFT-PADDUP") is None)
+lua.execute("shift = false")
+tick()
 
 print()
 if failures:

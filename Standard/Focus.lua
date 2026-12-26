@@ -7,6 +7,8 @@
 --   * B (or 7) is Escape and closes it. Clicking the Cancel icon closes it too.
 --   * Our own window is one of them. Pick something up in it and the glow can reach the action bars:
 --     A puts it on the lit slot.
+--   * In the bags, a trigger held (Shift or Alt) puts the glow on the junk and sort buttons; let go, and
+--     it is back where it was.
 --   * With nothing open, the keys are the action bar's again.
 --
 -- In a fight the game lets no key change, so as one starts the D-pad and the shoulders go back to the
@@ -37,6 +39,8 @@ local TURNS = { -- the same keys that turn the pages of a grid menu
 }
 local SELECT_KEYS = { "PAD1", "8" }
 local CANCEL_KEYS = { "PAD2", "7" }
+local ACTIONS = { "StandardBagsJunkButton", "BagItemAutoSortButton" } -- what a trigger goes to
+local HELD = { "SHIFT-", "ALT-", "ALT-SHIFT-" } -- how the keys come through with a trigger down
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
 local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$",
     "^CharacterHeadSlot$", "^StandardBagsConfirmDelete1$",
@@ -76,6 +80,8 @@ local pressing                          -- the mouse button A is bound to press 
 local onSlot = false                    -- X and Y are the item's
 local lastSquare                        -- the bag square last lit: where to go back to after a list
 local resume                            -- what was lit as a trigger went down
+local swapKeys = keyOwner()             -- owns the keys with a trigger held, while it has the glow
+local swapped, wasDown = false, false   -- the glow is on the bags' buttons; a trigger was down
 local escaping = false
 local closing                           -- the close button the Cancel icon clicks
 local windowCount, elapsedSince = 0, 0
@@ -535,6 +541,32 @@ local function itemMenu()
     end)
 end
 
+local function setSwapped(on)
+    if on == swapped then
+        return
+    end
+    swapped = on
+    Standard.swapped = on or nil -- the action bars then light nothing
+    ClearOverrideBindings(swapKeys)
+    for _, mods in ipairs(on and HELD or {}) do
+        for _, way in ipairs(MOVES) do
+            for _, key in ipairs(way.keys) do
+                SetOverrideBindingClick(swapKeys, false, mods .. key, "StandardFocus" .. way.name)
+            end
+        end
+        for _, key in ipairs(SELECT_KEYS) do
+            SetOverrideBindingClick(swapKeys, false, mods .. key, "StandardSelectButton", "LeftButton")
+        end
+    end
+    if Standard.RefreshBars then
+        Standard.RefreshBars()
+    end
+end
+
+local function triggerDown()
+    return (IsShiftKeyDown() or IsAltKeyDown()) and true or false
+end
+
 local function focus(button)
     setItemKeys(bagGoods(button) and not slots[button] or false)
     if isSquare(button) then
@@ -686,6 +718,8 @@ local function release()
     unhover(current)
     current, buttons, pressing, home, slots = nil, {}, nil, nil, {}
     lastSquare = nil -- the bags open again on their first item
+    resume = nil
+    setSwapped(false)
     Standard.focused = nil
     cursor:Hide()
     setItemKeys(false)
@@ -788,10 +822,28 @@ local function scan(windows)
             found[#found + 1] = button
         end
     end
+    local actions = {}
+    for _, name in ipairs(ACTIONS) do
+        if _G[name] and isIn(content, _G[name]) then
+            actions[#actions + 1] = _G[name]
+        end
+    end
+    local holding = triggerDown() and actions[1] ~= nil and not placing
+    local back = swapped and not holding
+    if holding then
+        if not swapped then
+            resume = current and isIn(found, current) and current or lastSquare
+        end
+        found, content = actions, actions
+    end
     buttons = found
     setTurns(turns, at)
     local lit = current and isIn(found, current) and current
-    if not lit and wasSlot then
+    if back then
+        lit = resume and isIn(found, resume) and resume or nil -- the trigger is let go
+    elseif holding then
+        lit = lit or actions[1]
+    elseif not lit and wasSlot then
         lit = home and isIn(found, home) and home -- put down: back to where it was picked up
     elseif not lit and current and current:IsVisible() and current.IsEnabled and not current:IsEnabled() then
         lit = closestTo(content, spot(current)) -- greyed out by being pressed: stay where it was
@@ -804,10 +856,7 @@ local function scan(windows)
         end
     end
     Standard.focused = true
-    if not lit and resume and isIn(found, resume) then
-        lit = resume -- the trigger is let go: back to where the glow was
-    end
-    resume = nil
+    setSwapped(holding)
     if not lit and lastSquare and isIn(found, lastSquare) then
         lit = lastSquare -- its own list has shut: stay on the item
     end
@@ -973,15 +1022,9 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     local windows = openWindows()
     setEscape(somethingToClose(windows))
     setCancelIcon(closeTarget(windows))
-    -- With a trigger held (Shift or Alt on a keyboard) the controller is on the action bars.
-    if not placing and (IsShiftKeyDown() or IsAltKeyDown()) then
-        if current then
-            local at = current
-            release()
-            resume = at
-        end
-        windowCount = -1 -- so it is looked at again the moment the trigger is let go
-        return
+    local down = triggerDown()
+    if down ~= wasDown then
+        wasDown, windowCount = down, -1 -- look at once
     end
     elapsedSince = elapsedSince + elapsed
     if #windows ~= windowCount or elapsedSince >= RESCAN then

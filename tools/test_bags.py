@@ -124,8 +124,6 @@ C_Item = {
 }
 C_CurrencyInfo = { GetCoinTextureString = function(v) return v .. "c" end }
 function UnitLevel() return 19 end
-petEats = {}
-C_PetInfo = { CanPetEatItem = function(id) return petEats[id] == true end }
 cursor, deleted, equipped = nil, {}, { [31] = 101, [32] = 100 }
 info[101] = { 1, nil, 1, "Pouch" }
 function CursorHasItem() return cursor ~= nil end
@@ -318,13 +316,15 @@ lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot3.scripts.OnCl
 lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot0.scripts.OnClick()")
 check("a click takes a bag out, or puts in what is held", list(g.moved.values()) == ["pick 31", "put 33", "backpack"])
 
-# Deleting: the cheapest junk, the cheapest white thing, the cheapest of anything.
+# Deleting: the cheapest junk, the cheapest stack of anything else, the cheapest reagent.
 lua.execute("""
 info[5].stack, info[6].stack, info[6][3] = 5, 20, 1
 info[11] = { 7, nil, 2, "Silverleaf", stack = 20 }
-info[12] = { 0, "food", 1, "Mushroom", stack = 20, need = 1 }
-info[13] = { 0, "food", 4, "Good food", stack = 20, need = 15 }
+info[12] = { 0, "food", 1, "Mushroom", stack = 20 }
+info[13] = { 0, "food", 4, "Good food", stack = 20 }
 info[14] = { 4, nil, 30, "Green cloak" }
+info[15] = { 2, nil, 30, "Bent sword" }
+info[16] = { 15, nil, 2, "Fine sand", stack = 20 }
 info[8], info[9], info[10] = { 15, nil, 0, "Hearthstone" }, { 12, nil, 2, "Quest thing" }, { 2, nil, 4, "Mining Pick" }
 items = { [0] = { { 6, 1, 0 }, { 5, 4, 0 }, { 11, 1 }, { 4, 3 }, { 12, 1 }, { 13, 4 }, { 14, 1, 2 },
     { 8, 1 }, { 9, 1 }, { 10, 1 } }, [2] = { { 7, 200 } } }
@@ -342,11 +342,11 @@ def delete(n):
     lua.execute("named.StandardBagsConfirmDelete%d.scripts.OnClick()" % n)
 
 
-# Full stacks: fangs 15, pebbles 20 (one carried); mushrooms 20, silverleaf 40 (one carried), cloth 200.
-check("junk, white and anything, by what a full stack sells for", confirm.shown and offered() == [5, 12, 6])
-check("each with its picture, count and reason",
+# Full stacks: fangs 15, pebbles 20, mushrooms 20, cloak 30, silverleaf 40, good food 80, cloth 200.
+check("junk, a stack and a reagent, by what a full stack sells for", confirm.shown and offered() == [5, 6, 11])
+check("each with its picture, count and what it sells for now",
       confirm.rows[1].icon.texture == 505 and confirm.rows[1].name.text == "item:5 x4"
-      and confirm.rows[1].worth.text == "Junk: a full stack sells for 15c")
+      and confirm.rows[1].worth.text == "Junk: sells for 12c" and confirm.rows[3].worth.text == "Reagent: sells for 2c")
 check("answered before the bags, and Escape shuts it",
       "StandardBagsConfirm" in list(g.popups.values()) and "StandardBagsConfirm" in list(g.UISpecialFrames.values()))
 lua.execute("named.StandardBagsConfirmButton2.scripts.OnClick()")
@@ -354,28 +354,21 @@ check("Done deletes nothing", not confirm.shown and len(list(g.deleted.values())
 lua.execute("named.StandardBagsJunkButton.scripts.OnClick()")
 delete(1)
 check("Delete deletes that stack, and the next junk takes its place",
-      list(g.deleted.values()) == [5] and confirm.shown and offered() == [6, 12, 14])
-delete(2)
-check("the next white thing is the silverleaf, not the best food",
-      list(g.deleted.values()) == [5, 12] and offered() == [6, 11, 14])
+      list(g.deleted.values()) == [5] and confirm.shown and offered() == [6, 12, 11])
+delete(3)
+check("the next reagent is the cloth", list(g.deleted.values()) == [5, 11] and offered() == [6, 12, 4])
 delete(1)
 check("no junk left: it says so, with no button",
       confirm.rows[1].item is None and not confirm.rows[1].button.shown and confirm.rows[1].name.text == "No junk left")
-# Never offered: the best food, the hearthstone, the quest thing, the pick, what is in the quiver.
-lua.execute("items[0][3], items[0][4], items[0][7] = nil, nil, nil fire('BAG_UPDATE_DELAYED')")
-check("nothing else may go", offered() == [None, None, None])
-lua.execute("items[0] = { { 12, 1 } } fire('BAG_UPDATE_DELAYED')")
-check("poor food stays if it is all there is", offered() == [None, None, None])
-lua.execute("items[0] = { { 12, 1 }, { 13, 4 } } fire('BAG_UPDATE_DELAYED')")
-check("and goes once there is better", offered() == [None, 12, None])
-lua.execute("info[12].need = 5 fire('BAG_UPDATE_DELAYED')")
-check("food that is not poor stays", offered() == [None, None, None])
-lua.execute("info[12].need = 1 petEats[12] = true fire('BAG_UPDATE_DELAYED')")
-check("as does what the pet eats", offered() == [None, None, None])
-lua.execute("items[0] = { { 12, 1 }, { 11, 1 } } items[0][2][3] = 1 petEats = {} fire('BAG_UPDATE_DELAYED')"
-            " items[0][2] = { 11, 2 }")
 delete(2)
-check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [5, 12, 6])
+check("a stack is anything else, food and green things too", offered() == [None, 14, 4])
+lua.execute("items = { [0] = { { 8, 1 }, { 9, 1 }, { 10, 1 } }, [2] = { { 7, 200 } } } fire('BAG_UPDATE_DELAYED')")
+check("never the hearthstone, quest things, tools or the quiver's arrows", offered() == [None, None, None])
+lua.execute("items = { [0] = { { 16, 1, 0 }, { 15, 1, 0 } } } fire('BAG_UPDATE_DELAYED')")
+check("one grain of sand is worth more than a junk sword: its stack could be", offered() == [15, 16, None])
+lua.execute("items = { [0] = { { 12, 1 }, { 11, 1 } } } fire('BAG_UPDATE_DELAYED') items[0][1] = { 12, 2 }")
+delete(2)
+check("nothing is deleted if the slot changed meanwhile", list(g.deleted.values()) == [5, 11, 6, 12])
 lua.execute("items = { [0] = { { 8, 1 } } } named.StandardBagsConfirmButton2.scripts.OnClick()"
             " named.StandardBagsJunkButton.scripts.OnClick()")
 check("nothing to offer: it says so", "Nothing to offer" in list(g.printed.values())[-1] and not confirm.shown)

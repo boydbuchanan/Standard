@@ -383,8 +383,8 @@ local function updateOverlay()
     local on = barsOn()
     local held, view, kind = activeLayer(), viewShown(), Standard.GetKind()
     local active = on and held
-    if active == 1 and Standard.focused then
-        active = nil -- the D-pad is in a window, not on bar 1
+    if (active == 1 and Standard.focused) or Standard.swapped then
+        active = nil -- the D-pad is in a window, not on a bar
     end
     local icons = controllerIcons()
     for layer, info in ipairs(LAYERS) do
@@ -832,6 +832,8 @@ local function apply()
     refreshSwitches()
     updateOverlay()
 end
+
+Standard.RefreshBars = updateOverlay
 
 -- For Focus.lua: placing with the controller ---------------------------------
 
