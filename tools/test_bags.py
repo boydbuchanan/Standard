@@ -304,8 +304,8 @@ def corner(n):
     return (p[4], p[5])
 
 
-check("on the same columns as the items, under them",
-      [corner(n)[0] for n in range(6)] == [-(9 - n) * 42 for n in range(6)]
+check("on the items' columns, under them, against the right side",
+      [corner(n)[0] for n in range(6)] == [-(5 - n) * 42 for n in range(6)]
       and corner(0)[1] == 8)
 check("in a box of their own", len(g.box.points) == 2 and g.box.points[1][2].bag == 0
       and g.box.points[2][2].bag == 5)

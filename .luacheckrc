@@ -5447,6 +5447,7 @@ read_globals = {
     "EquipmentManager_UpdateFreeBagSpace",
     "ErrorFont",
     "EssentialCooldownViewer",
+    "EventRegistry",
     "EventToastManagerFrame",
     "EventToastManagerSideDisplay",
     "EventTrace_LoadUI",

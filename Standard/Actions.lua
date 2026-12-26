@@ -215,13 +215,16 @@ end
 -- What the cursor holds, told apart: a spell by its ID, anything else by its number.
 local function carried()
     local kind, a, _, spell = GetCursorInfo()
+    spell = kind == "spell" and spell or nil
     return kind and kind .. ":" .. tostring(spell or a)
 end
 
 -- Puts the item on a slot, and finds room for what was there. where: the slot's name. Gives what
 -- to say about it, or nothing if it could not be done now.
 local function putOn(item, slot, where)
-    if item.spell then
+    if item.pickup then
+        item.pickup() -- something of the game's: a spell from the book, an item, a macro
+    elseif item.spell then
         C_Spell.PickupSpell(item.spell)
     else
         local index = ensureMacro(item)
@@ -504,6 +507,8 @@ local function bind(item)
     binder:Show()
 end
 
+Standard.Bind = bind -- for Focus.lua: Y on a spell, a macro or an item
+
 -- One action: press it to put it on a button, or drag it. What it holds is button.item, set by dress.
 local function newSquare(sheet)
     local button = CreateFrame("Button", nil, sheet)
@@ -658,6 +663,7 @@ local function settings(sheet)
     button("Set up our keys", 20, TOP + 228, 140, function() Standard.commands.keys("") end)
     button("Put mine back", 168, TOP + 228, 140, function() Standard.commands.keys("undo") end)
     button("Our screen layout", 316, TOP + 228, 140, function() Standard.commands.layout() end)
+    button("Move actions", 20, TOP + 258, 140, function() Standard.ToggleEditBars() end)
 
     -- The one chosen of each pair is greyed, and the controller's glow can still go onto it.
     for _, choice in ipairs({ rows, pads, all, active }) do
@@ -802,6 +808,165 @@ function Standard.OpenSettings()
     end
 end
 
+-- Moving actions about ------------------------------------------------------
+
+-- A small window that, while it is up, lets the D-pad go over the action bars: A picks an action up and
+-- puts it down, X takes it off, B is done. Focus.lua does the work; this is the window.
+local editor
+
+local function buildEditor()
+    editor = CreateFrame("Frame", "StandardEditBars", UIParent)
+    editor:SetSize(380, 130)
+    editor:SetPoint("TOP", UIParent, "TOP", 0, -120)
+    editor:SetFrameStrata("DIALOG")
+    editor:EnableMouse(true)
+    local art = Standard.Window(editor, "Move actions", "Trade_Engineering")
+    local sheet = CreateFrame("Frame", nil, editor) -- over the window's own art
+    sheet:SetAllPoints()
+    sheet:SetFrameLevel(art:GetFrameLevel() + 5)
+    local how = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    how:SetPoint("TOP", 0, -52)
+    how:SetWidth(330)
+    how:SetText("Pick an action up, then put it on another button. What was there is picked up in turn.")
+    local done = CreateFrame("Button", "StandardEditBarsDone", sheet, "UIPanelButtonTemplate")
+    done:SetSize(100, 24)
+    done:SetPoint("BOTTOM", 0, 14)
+    done:SetText("Done")
+    done:SetScript("OnClick", function() editor:Hide() end)
+    local close = CreateFrame("Button", nil, editor)
+    Standard.CloseButton(close, editor)
+    editor.CloseButton = close
+    close:SetScript("OnClick", function() editor:Hide() end)
+    editor:Hide()
+    -- Closed with something in hand: it goes back where it came from, if that is still empty.
+    editor:SetScript("OnHide", function()
+        local from = Standard.editFrom
+        Standard.editFrom = nil
+        if from and not InCombatLockdown() and GetCursorInfo() and not C_ActionBar.HasAction(from) then
+            PlaceAction(from)
+        end
+        if not InCombatLockdown() then
+            ClearCursor()
+        end
+    end)
+    Standard.OneAtATime(editor, function() editor:Hide() end)
+    tinsert(UISpecialFrames, "StandardEditBars") -- Escape closes it
+end
+
+function Standard.ToggleEditBars()
+    if InCombatLockdown() then
+        say("Leave combat first.")
+        return
+    end
+    if not Standard.BarsOn() then
+        say("Standard's bars are off.")
+        return
+    end
+    if not editor then
+        buildEditor()
+    end
+    editor:SetShown(not editor:IsShown())
+end
+
+Standard.commands.move = Standard.ToggleEditBars
+
+local moveButton = CreateFrame("Button", "StandardEditBarsButton", UIParent)
+moveButton:RegisterForClicks("AnyUp")
+moveButton:SetScript("OnClick", Standard.ToggleEditBars)
+
+-- New spells and ranks ------------------------------------------------------
+
+-- A new rank takes the older ones' places on the bars, and a spell learned for the first time goes on a
+-- free button. Macros name their spell, so they take the best rank by themselves.
+local ALL_SLOTS = 180
+local learnt = {} -- spells waiting to be dealt with
+
+local function rankOf(spellID)
+    local subtext = C_Spell.GetSpellSubtext(spellID)
+    return subtext and tonumber(subtext:match("%d+"))
+end
+
+-- Whether a menu or a shoulder of this class's already has it.
+local function inMenus(name)
+    for _, row in ipairs(Standard.ClassRows()) do
+        for _, item in ipairs(row.items) do
+            if item.spell and C_Spell.GetSpellName(item.spell) == name then
+                return true
+            end
+        end
+    end
+    for _, single in ipairs(Standard.singles) do
+        for _, spellID in pairs(single.needs or {}) do
+            if C_Spell.GetSpellName(spellID) == name then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function putSpell(spellID, slot)
+    C_Spell.PickupSpell(spellID)
+    PlaceAction(slot)
+    ClearCursor()
+end
+
+local function newSpell(spellID)
+    local name = C_Spell.GetSpellName(spellID)
+    if not name or C_Spell.IsSpellPassive(spellID) then
+        return
+    end
+    local rank, there, changed = rankOf(spellID), false, 0
+    for slot = 1, ALL_SLOTS do
+        local kind, id = GetActionInfo(slot)
+        if kind == "spell" and id and C_Spell.GetSpellName(id) == name then
+            there = true
+            local old = rankOf(id)
+            if id ~= spellID and old and rank and old < rank then
+                putSpell(spellID, slot)
+                changed = changed + 1
+            end
+        end
+    end
+    if changed > 0 then
+        say(name .. " is now rank " .. rank .. " on your bars.")
+    elseif not there and (rank or 1) == 1 and not inMenus(name) then
+        local slot, where = freeSlot()
+        if slot then
+            putSpell(spellID, slot)
+            say(name .. " is on " .. where .. ".")
+        end
+    end
+end
+
+local function dealWithLearnt()
+    local db = StandardDB
+    if not db or not Standard.BarsOn() then
+        learnt = {}
+        return
+    end
+    if InCombatLockdown() or GetCursorInfo() then
+        return -- after the fight
+    end
+    local list = learnt
+    learnt = {}
+    for _, spellID in ipairs(list) do
+        newSpell(spellID)
+    end
+end
+
+local learning = CreateFrame("Frame")
+learning:RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE")
+learning:RegisterEvent("PLAYER_REGEN_ENABLED")
+learning:SetScript("OnEvent", function(_, event, spellID)
+    if event == "LEARNED_SPELL_IN_SKILL_LINE" then
+        learnt[#learnt + 1] = spellID
+    end
+    if learnt[1] then
+        C_Timer.After(1, dealWithLearnt) -- once the game has its name and rank, and has done its own
+    end
+end)
+
 -- A button of our own at the top of the Game Menu. It is not one of the menu's: adding to those from
 -- an addon can get its other buttons, Logout among them, blocked.
 local MENU_ROOM = 46 -- the button and the gap under it
@@ -880,6 +1045,9 @@ frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
         if binder then
             binder:Hide() -- it must not hold the buttons in a fight
+        end
+        if editor then
+            editor:Hide()
         end
         if window then
             window:Hide()

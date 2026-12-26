@@ -1,10 +1,11 @@
 -- Standard Bags: the game's own combined bag window, arranged our way.
 --   * Tabs down the side: Bags, Recovery, Buffs, Reagents. The window keeps its size from tab to tab,
 --     and all but Bags put their name in the title bar.
---   * Your equipped bags in a row at the bottom, with the room left in each (arrows in a quiver).
+--   * Your equipped bags in a row at the bottom right, with the room left in each (arrows in a quiver).
 --   * A quiver, a profession bag or the bag in the reagent slot gets a part of its own, under its name.
 --   * The locked slots are put away, and the green + sits by your money.
---   * A button by the sort button offers the cheapest junk, stack and reagent, to delete.
+--   * A button by the sort button offers the cheapest junk, stack and reagent, to delete. At a vendor
+--     it sells the junk instead.
 -- The slots are the game's own buttons, only moved or hidden, so using, selling and dragging work as
 -- they always did. The game keeps the reagent bag in a window of its own, so its slots here are ones
 -- we make from the game's own pattern. Nothing is written into the game's frames.
@@ -278,7 +279,7 @@ local function arrange()
     empty:SetShown(showing > 1 and found == 0)
 
     for n, button in ipairs(slots) do
-        put(button, -(COLUMNS - n) * STEP, 4)
+        put(button, -(#slots - n) * STEP, 4)
     end
 
     -- The game's height is for its own rows; ours take their place.
@@ -534,6 +535,35 @@ local function askDelete()
     confirm:Show()
 end
 
+-- At a vendor the same coin sells every grey item carried: the vendor can sell them back.
+local function shopOpen()
+    return MerchantFrame ~= nil and MerchantFrame:IsShown()
+end
+
+local function sellJunk()
+    local sold = 0
+    for bag = 0, reagentBag() or NUM_BAG_FRAMES or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.quality == 0 and not info.hasNoValue and not info.isLocked then
+                C_Container.UseContainerItem(bag, slot)
+                sold = sold + 1
+            end
+        end
+    end
+    say(sold > 0 and "Sold your junk." or "No junk to sell.")
+end
+
+local function coinPressed()
+    if shopOpen() then
+        if not (CursorHasItem() or InCombatLockdown()) then
+            sellJunk()
+        end
+    else
+        askDelete()
+    end
+end
+
 -- The window ------------------------------------------------------------------
 
 local ownTitle -- the game's title, while a tab's name is in its place
@@ -596,11 +626,11 @@ local function build()
     coin:SetSize(20, 18)
     coin:SetPoint("CENTER")
     junkButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    junkButton:SetScript("OnClick", askDelete)
+    junkButton:SetScript("OnClick", coinPressed)
     junkButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:SetText("Delete item", 1, 1, 1)
-        GameTooltip:AddLine("Deletes the cheapest item.", 1, 0.82, 0, true)
+        GameTooltip:SetText(shopOpen() and "Sell junk" or "Delete item", 1, 1, 1)
+        GameTooltip:AddLine(shopOpen() and "Sells every grey item." or "Deletes the cheapest item.", 1, 0.82, 0, true)
         GameTooltip:Show()
     end)
     junkButton:SetScript("OnLeave", function() GameTooltip:Hide() end)

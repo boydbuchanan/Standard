@@ -136,7 +136,7 @@ SlashCmdList["STANDARD"] = function(msg)
     end
     say(math.floor(db.size * 100 + 0.5) .. "%, " .. KINDS[db.kind] .. ", " .. VIEWS[db.view]
         .. "   (/std size " .. SIZE.min * 100 .. " to " .. SIZE.max * 100
-        .. " | pads | bars | all | active | layout | keys | actions)")
+        .. " | pads | bars | all | active | layout | keys | actions | move)")
     if changed and InCombatLockdown() then
         say("The size will change after combat.")
     end

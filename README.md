@@ -39,7 +39,14 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 - Start opens a grid of the game's menus. Triggers with Start and Select open the common ones directly.
 - One menu for food, drink, potions, bandages and buffs, with the best of each picked for you.
 - Class and pet menus on the trigger and shoulder buttons.
-- The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs.
+- The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs. With two windows open, a trigger and a shoulder go from one to the other.
+- A strip under the window says what each button does to what is highlighted.
+- Tips and tutorials close with B.
+- At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains from anywhere in the list.
+- Press Y on a spell, macro or usable item to put it on a button.
+- New spells go onto a free button, and new ranks replace the old ones on your bars.
+- Move actions around your bars with the controller.
+- Social, loot method and target icons are on the second tab of the menu grid.
 - Warlock grimoires you still need are marked at the vendor.
 - Put any of Standard's actions on a button without dragging: pick it, then press the button.
 - Free bag spaces, and your arrows or bullets, are counted on the Bags button.
@@ -50,7 +57,7 @@ Included, and can be turned off on its own to use another bag addon.
 
 - The game's bag window, with tabs for Recovery, Buffs and Reagents.
 - Equipped bags, quivers and profession bags shown separately.
-- A delete button that offers your cheapest junk, stack and reagent, to make room.
+- A delete button that offers your cheapest junk, stack and reagent, to make room. At a vendor it sells the junk instead.
 - Hold a trigger to jump to the buttons above the bags.
 
 ## Installation
@@ -103,6 +110,7 @@ On first login Standard sets its own key bindings, controller settings and scree
 | Left trigger   | Shift     |         | Second action bar                          |
 | Right trigger  | Alt       |         | Third action bar                           |
 | Both triggers  | Shift+Alt |         | Fourth action bar                          |
+| Left stick in  |           |         | Run on                                     |
 
 With a trigger held, the shoulders are class actions.
 
@@ -121,6 +129,7 @@ With a trigger held, the shoulders are class actions.
 | `/std actions`   | Opens the Standard window (also on the minimap button)     |
 | `/std size 110`  | Sets the interface size, from 80 to 150                    |
 | `/std layout`    | Puts Standard's screen layout back as it was               |
+| `/std move`      | Moves actions around your bars                             |
 | `/std keys undo` | Restores your old keys and controller settings             |
 | `/std bars off`  | Turns Standard's bar changes off (`on` brings them back)   |
 

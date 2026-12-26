@@ -442,7 +442,8 @@ def cancel_icon(name):
 cancel_icon("Early")  # asked before the menu exists
 fire("PLAYER_ENTERING_WORLD")
 check("everyone gets the menus on Start and consumables",
-      [m.name for m in g.Standard.menus.values()] == ["StandardStartButton", "StandardFoodButton"])
+      [m.name for m in g.Standard.menus.values()]
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton"])
 cancel_icon("Late")
 menu = g.named["StandardFoodButtonMenu"]
 cells = {i: g.named[f"StandardFoodButtonCell{i}"] for i in range(1, 28)}
@@ -753,8 +754,14 @@ reopen_start()
 tap("0")
 second = {i: g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"] for i in range(1, 10)
           if g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"]}
-check("collections and shop are on the second tab",
-      second == {4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton"} and start_menu.attributes["page"] == 2)
+check("social, group, moving actions, collections, shop and target icons are on the second tab",
+      second == {1: "/click StandardSelfButton", 2: "/click QuickJoinToastButton", 3: "/click StandardEditBarsButton",
+                 4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton", 8: "/click StandardMarkerButton"}
+      and start_menu.attributes["page"] == 2)
+markers = {i: g.named[f"StandardMarkerButtonCell{i}"].attributes["macrotext"] for i in range(1, 10)}
+check("target icons: skull up, cross left, square right, moon down, and none in the middle",
+      markers == {1: "/tm 4", 2: "/tm 8", 3: "/tm 3", 4: "/tm 7", 5: "/tm 0", 6: "/tm 6", 7: "/tm 2", 8: "/tm 5",
+                  9: "/tm 1"})
 before = len(did())
 tap("LEFT")
 check("and work by direction", did()[before:] == ["/click CollectionsMicroButton"])
@@ -858,7 +865,7 @@ lua.execute('bar[MultiBarBottomLeftButton9.action] = { "spell", 686 } '
 login(g)
 check("a warlock gets pet skills, orders, banes, curses, demons, stones, and buffs with no spot",
       [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardPetButton", "StandardOrdersButton",
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardPetButton", "StandardOrdersButton",
           "StandardBaneButton", "StandardCurseButton", "StandardDemonButton", "StandardStoneButton",
           "StandardClassBuffButton"])
 check("skills, orders, banes, curses, demons and stones on the six shoulder spots",
@@ -1063,7 +1070,7 @@ g.CreateMacro("Totems", 1, "/click StandardTotemButton", False)
 lua.execute('bar[MultiBarBottomLeftButton9.action] = { "macro", 1 }')
 login(g)
 check("a shaman gets a menu for each element, weapon buffs and buffs", [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardEarthButton", "StandardFireButton",
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEarthButton", "StandardFireButton",
           "StandardWaterButton", "StandardAirButton", "StandardBuffButton", "StandardClassBuffButton"])
 check("earth, fire, water, air, weapon buffs and buffs on their shoulders",
       shoulders(g) == ["Earth", "Fire", "Water", "Air", "Buff", "ClassBuff"])
@@ -1095,7 +1102,8 @@ lua, g = world("WARRIOR")
 lua.execute('learnt = { ["Battle Stance"] = 2457, ["Defensive Stance"] = 71 }')
 login(g)
 check("a warrior gets buffs, and the stances menu with no spot", [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardClassBuffButton", "StandardStanceButton"])
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardClassBuffButton",
+          "StandardStanceButton"])
 check("each stance learned has its own shoulder, and buffs RT + RB",
       shoulders(g) == ["/cast Battle Stance", "/cast Defensive Stance", None, "ClassBuff", None, None])
 check("only the stances learned, up then right",
@@ -1125,8 +1133,8 @@ for row in rows:
 check("the window lists every button of ours", window.shown is True and titles ==
       ["Consumables", "Food", "Water", "Bandage", "Health pot", "Mana pot",
        "Attack", "Jump", "Bomb",
-       "Menus", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
-       "Group finder", "Collections", "Shop", "Bags",
+       "Menus", "Target icons", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
+       "Group finder", "Collections", "Shop", "Bags", "Social", "Loot and group", "Move actions",
        "Buffs", "Stances", "Battle", "Defensive", "Berserker"])
 
 
@@ -1138,7 +1146,7 @@ def place_of(name):
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
 check("every window has its X, drawn above the game's border (500) and title bar (510)",
-      len(closes) == 5 and all(f.level > 510 for f in closes))
+      len(closes) == 6 and all(f.level > 510 for f in closes))
 
 
 check("the consumables are one row of the same grid, above the rest",
@@ -1504,6 +1512,56 @@ lua.execute('bar[MultiBarRightButton9.action] = { "macro", #macros }')
 event(g, "PLAYER_ENTERING_WORLD")
 check("only once: what you put there afterwards is left", on_bar(g, "MultiBarRightButton9")
       == "/click TalentMicroButton")
+
+# New spells and ranks go onto the bars.
+lua, g = world("MAGE")
+login(g)
+lua.execute("""
+local NEW = { [900001] = "Frostbolt", [900002] = "Frostbolt", [900003] = "Fire Blast", [900004] = "Cold Snap",
+    [900005] = "Fire Blast", [900006] = "Shatter" }
+local nameOf = C_Spell.GetSpellName
+function C_Spell.GetSpellName(id) return NEW[id] or nameOf(id) end
+RANKS = { [900001] = 1, [900002] = 2, [900003] = 1, [900005] = 2 }
+function C_Spell.GetSpellSubtext(id) return RANKS[id] and ("Rank " .. RANKS[id]) or "" end
+function C_Spell.IsSpellPassive(id) return id == 900006 end
+function GetActionInfo(slot) local a = bar[slot] if a then return a[1], a[2] end end
+for slot = 1, 180 do bar[slot] = nil end
+bar[5], bar[30] = { "spell", 900001 }, { "spell", 900001 }
+""")
+
+
+def learn(spell):
+    event(g, "LEARNED_SPELL_IN_SKILL_LINE", spell)
+
+
+def where(spell):
+    return [s for s in range(1, 181) if g.bar[s] is not None and g.bar[s][1] == "spell" and g.bar[s][2] == spell]
+
+
+learn(900002)
+check("a new rank takes the old one's buttons", where(900002) == [5, 30] and where(900001) == [] and g.cursor is None)
+learn(900003)
+check("a spell learned for the first time goes on a free button", len(where(900003)) == 1 and g.cursor is None)
+g.inCombat = True
+learn(900005)
+check("in a fight nothing moves", len(where(900003)) == 1 and where(900005) == [])
+g.inCombat = False
+event(g, "PLAYER_REGEN_ENABLED")
+check("it is done after", len(where(900005)) == 1 and where(900003) == [])
+learn(900006)
+check("a passive spell is left alone", where(900006) == [])
+lua.execute("for slot = 1, 180 do bar[slot] = nil end")
+learn(900002)
+check("a later rank of something you took off your bars stays off", where(900002) == [])
+
+# Moving actions.
+g.Standard.commands.move()
+editor = g.named["StandardEditBars"]
+check("a window for moving actions, closed by Escape too",
+      editor.shown is True and "StandardEditBars" in list(g.UISpecialFrames.values()))
+lua.execute('bar[5] = { "spell", 900004 } PickupAction(5) Standard.editFrom = 5')
+editor.scripts.OnHide(editor)
+check("closing it with an action in hand puts the action back", where(900004) == [5] and g.cursor is None)
 
 print()
 if failures:

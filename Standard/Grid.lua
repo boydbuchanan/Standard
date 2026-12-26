@@ -487,10 +487,15 @@ local COLLECTIONS = shortcut("Collections", "CollectionsMicroButton", "Ability_M
     "TOGGLECOLLECTIONS")
 local SHOP = shortcut("Shop", "StoreMicroButton", "INV_Misc_Coin_01")
 local BAGS = shortcut("Bags", "MainMenuBarBackpackButton", "INV_Misc_Bag_08", "OPENALLBAGS")
+-- The game's social button by the chat: friends, who and ignore.
+local SOCIAL = shortcut("Social", "QuickJoinToastButton", "INV_Letter_15", "TOGGLEFRIENDSTAB")
+-- Your own menu: loot method and threshold as party leader, and leaving the group.
+local GROUP = shortcut("Loot and group", "StandardSelfButton", "INV_Misc_Coin_02")
+local MOVE = shortcut("Move actions", "StandardEditBarsButton", "Trade_Engineering")
 
 -- Everything here can be dragged from the Standard actions window.
 Standard.shortcuts = { CHARACTER, SPELLBOOK, TALENTS, PROFESSIONS, LEGACY, QUESTS, GUILD, FINDER,
-    COLLECTIONS, SHOP, BAGS }
+    COLLECTIONS, SHOP, BAGS, SOCIAL, GROUP, MOVE }
 -- Earlier versions started these on a shoulder; Actions.lua takes them off again.
 for _, item in ipairs({ CHARACTER, TALENTS, SPELLBOOK, PROFESSIONS }) do
     item.wasOnShoulder = true
@@ -509,8 +514,28 @@ local function menuPages()
         { [1] = menuSquare(PROFESSIONS), [2] = menuSquare(CHARACTER), [3] = menuSquare(LEGACY),
           [4] = menuSquare(SPELLBOOK), [5] = game, [6] = menuSquare(TALENTS),
           [7] = menuSquare(GUILD), [8] = menuSquare(QUESTS), [9] = menuSquare(FINDER) },
-        { [4] = menuSquare(COLLECTIONS), [5] = game, [6] = menuSquare(SHOP) },
+        { [1] = menuSquare(GROUP), [2] = menuSquare(SOCIAL), [3] = menuSquare(MOVE),
+          [4] = menuSquare(COLLECTIONS), [5] = game, [6] = menuSquare(SHOP),
+          [8] = { type = "macro", value = "/click StandardMarkerButton", label = "Target icons",
+              icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" } },
     }
+end
+
+-- Target icons -----------------------------------------------------------------
+
+-- The icon a party leader puts on the target: skull and cross up and left, as they are used most, and
+-- the middle takes it off.
+local ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
+local ICON_AT = { [2] = 8, [4] = 7, [6] = 6, [8] = 5, [1] = 4, [3] = 3, [7] = 2, [9] = 1 }
+
+local function markerPages()
+    local page = { [5] = { type = "macro", value = "/tm 0", label = "No icon",
+        icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up" } }
+    for square, n in pairs(ICON_AT) do
+        page[square] = { type = "macro", value = "/tm " .. n, label = ICON_NAMES[n],
+            icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. n }
+    end
+    return { page }
 end
 
 -- Consumables ------------------------------------------------------------------
@@ -940,7 +965,7 @@ end
 
 -- macro, icon: the macro Actions.lua makes for it. slot: the action button the macro starts on.
 -- where: how the menu is first reached. Bars.lua puts the menus on Start and consumables on LT + Start.
-local START = { name = "StandardStartButton", title = "Menus", titles = { "Menus", "Shop and collections" },
+local START = { name = "StandardStartButton", title = "Menus", titles = { "Menus", "Social, group and shop" },
     empties = { "none", "none" }, collect = menuPages, fights = true, closesOnFight = true,
     tabs = { "INV_Misc_Book_09", "INV_Misc_Coin_01" }, again = "TOGGLEGAMEMENU",
     againKeys = { "=", "PADFORWARD" }, hint = "Start or =: Game Menu    B / Esc: close",
@@ -952,6 +977,9 @@ local CONSUMABLES = { name = "StandardFoodButton", title = "Consumables",
     tabs = { "INV_Misc_Food_15", "INV_Misc_Bandage_12", "INV_Scroll_03" }, collect = consumablePages,
     fights = true, closesOnFight = true, middle = true, macro = "Consumables", icon = "INV_Misc_Food_15",
     where = "LT + Start  (Shift+=)", group = "row" }
+local MARKERS = { name = "StandardMarkerButton", title = "Target icons", empty = "none", collect = markerPages,
+    fights = true, closesOnFight = true, middle = true, macro = "Target icons",
+    icon = "INV_Misc_Bone_HumanSkull_01", group = "menus" }
 
 -- The six shoulder spots, in the order classLayout gives them out.
 local SPOTS = {
@@ -1231,7 +1259,7 @@ local made = {}
 
 local function build()
     local _, class = UnitClass("player")
-    local wanted = { START, CONSUMABLES }
+    local wanted = { START, CONSUMABLES, MARKERS }
     local menus, alone = classButtons(class)
     for _, menu in ipairs(menus) do
         wanted[#wanted + 1] = menu

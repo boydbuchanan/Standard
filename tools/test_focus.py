@@ -86,6 +86,17 @@ local function frame(kind, name)
     function f:SetFrameStrata() end
     function f:ClearAllPoints() self.points = {} end
     function f:SetPoint(point, to) self.points[point] = to end
+    function f:GetRect() end
+    function f:SetSize() end
+    function f:SetAllPoints() end
+    function f:SetClampedToScreen() end
+    function f:CreateTexture() return { SetAllPoints = function() end, SetColorTexture = function() end } end
+    function f:CreateFontString()
+        local s = { SetPoint = function() end, GetStringWidth = function() return 100 end }
+        function s:SetText(t) self.text = t end
+        f.string = s
+        return s
+    end
     frames[#frames + 1] = f
     if name then named[name] = f _G[name] = f end
     return f
@@ -103,8 +114,14 @@ C_GamePad = {
 }
 UIParent = frame("Frame")
 StandardDB = {}
+NO_BAGS = { GetContainerNumSlots = function() return 0 end, GetContainerItemInfo = function() end }
+C_Container = NO_BAGS
+C_Item = { GetItemSpell = function() end }
+function Standard.PadIcon(n) return "icon" .. n end
 
 entered = {}
+callbacks = {} -- the game tells of each drop-down and submenu as it opens and shuts
+EventRegistry = { RegisterCallback = function(_, event, fn) callbacks[event] = fn end }
 -- A window of the game's, and a button in it at (x, y).
 function window(name) local w = frame("Frame", name) w.shown = false return w end
 function button(parent, name, x, y)
@@ -305,7 +322,7 @@ run = lua.eval("function(owner) local body = owner.attributes['_onstate-fight']"
 for owner in owners:
     run(owner)
 check("the game's own code can give the D-pad, A and the shoulders back",
-      len(owners) == 4 and g.bound("PADDUP") is None and g.bound("PAD1") is None
+      len(owners) == 6 and g.bound("PADDUP") is None and g.bound("PAD1") is None
       and g.bound("PADRSHOULDER") is None)
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
@@ -674,6 +691,191 @@ lua.execute("junk.shown, sorter.shown = false, false shift = true")
 tick()
 check("a window without those buttons is left as it is", on(23) and g.bound("SHIFT-PADDUP") is None)
 lua.execute("shift = false")
+tick()
+
+# Two windows: a shop and the bags.
+lua.execute("""
+for _, frame in ipairs(frames) do if frame.name and _G[frame.name] == frame then frame.shown = false end end
+panels, bagsOpen, openMenu = {}, false, nil
+C_Item.GetItemSpell, C_Item.IsEquippableItem = function() end, function(id) return id == 8 end
+junkHeld = false
+C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 1 or 0 end
+C_Container.GetContainerItemInfo = function(bag, s)
+    if s == 24 then return { itemID = 9, stackCount = 6, quality = 1 } end
+    if s == 23 then return { itemID = 8, stackCount = 1, quality = 2 } end
+    if s == 1 and junkHeld then return { itemID = 7, stackCount = 1, quality = 0 } end
+end
+MerchantFrame.shown = false
+panels.left = MerchantFrame
+""")
+tick()
+
+
+def hints():
+    strip = g.named["StandardHints"]
+    return strip.string.text if strip is not None and strip.shown else ""
+
+
+def says(word, key):
+    return f"icon{key}:18:18|a {word}" in hints()
+
+
+lua.execute("ContainerFrameCombinedBags.shown = true junk = nil"
+            " for _, b in ipairs(ContainerFrameCombinedBags.children) do b.shown = true end"
+            " for _, b in ipairs(MerchantFrame.children) do b.shown = true end"
+            " for _, b in ipairs(ContainerFrameCombinedBags.children) do b.x = b.x + 600 end"  # beside the shop
+            " sellall = button(MerchantFrame, 'MerchantSellAllJunkButton', 250, 100)"
+            " MerchantFrame.shown = true")
+tick()
+check("a vendor starts on selling the junk", name() == "MerchantSellAllJunkButton" and says("Sell junk", 8))
+check("the strip says what else can be done: close, and the next window",
+      says("Close", 7) and says("Next window", 9))
+check("a trigger and a shoulder are ours with two windows up",
+      g.bound("SHIFT-PADRSHOULDER") == "StandardWindowNext" and g.bound("ALT-9") == "StandardWindowPrevious")
+press("PADDLEFT")
+check("the D-pad goes on among the goods, not across to the bags", name().startswith("Merchant"))
+for _ in range(4):
+    press("PADDLEFT")
+for _ in range(4):
+    press("PADDUP")
+check("the goods say Buy", name() == "MerchantItem1ItemButton" and says("Buy", 8))
+hit("StandardWindowNext")
+check("a trigger and a shoulder go to the bags", g.rawequal(lit().parent, g.ContainerFrameCombinedBags))
+press("PADDDOWN")
+check("an item says what A does here, and X and Y", says("Sell", 8) and says("Move", 5) and says("More", 6))
+hit("StandardWindowNext")
+check("and back to the shop, where the glow was", name() == "MerchantItem1ItemButton")
+hit("StandardWindowNext")
+check("and to the bags again, on the same item", on(23))
+lua.execute("MerchantFrame.shown = false panels.left = nil")
+tick()
+check("with the shop shut, gear says Equip", says("Equip", 8))
+press("PADDRIGHT")
+check("and what nothing can be done with says only what X and Y do", "|a Equip" not in hints() and says("Move", 5))
+check("one window: a trigger and a shoulder are nothing of ours", g.bound("SHIFT-PADRSHOULDER") is None)
+lua.execute("ContainerFrameCombinedBags.shown = false")
+tick()
+check("no window, no strip", hints() == "")
+
+# A trainer: the list, and Train under it.
+lua.execute("""
+ClassTrainerFrame = window("ClassTrainerFrame") ClassTrainerFrame.shown = true panels.left = ClassTrainerFrame
+services = CreateFrame("Frame") services.parent = ClassTrainerFrame
+ClassTrainerFrame.children[#ClassTrainerFrame.children + 1] = services
+skills = {}
+for i = 1, 3 do skills[i] = button(services, "Skill" .. i, 100, 400 - i * 20) skills[i].money = {} end
+ClassTrainerTrainButton = button(ClassTrainerFrame, "ClassTrainerTrainButton", 100, 100)
+""")
+tick()
+check("at a trainer, X trains from the list", name() == "Skill1" and g.bound("PAD3") == "StandardActButton"
+      and g.rawequal(g.named["StandardActButton"].attributes.clickbutton, g.ClassTrainerTrainButton)
+      and says("Train", 5))
+select = g.named["StandardSelectButton"]
+select.scripts.PostClick(select)
+check("and picking a skill goes on to Train", name() == "ClassTrainerTrainButton" and says("Train", 8))
+lua.execute("ClassTrainerFrame.shown = false panels.left = nil")
+tick()
+
+# A spell in the spellbook, and Y.
+lua.execute("""
+bound_items, pickedUp = {}, {}
+Standard.Bind = function(item) bound_items[#bound_items + 1] = item end
+Enum = { SpellBookSpellBank = { Player = 0, Pet = 1 }, SpellBookItemType = { Spell = 1 } }
+C_SpellBook = {
+    GetSpellBookItemInfo = function(slot)
+        return { name = "Frostbolt", iconID = 5, itemType = 1, isPassive = slot == 2 }
+    end,
+    PickupSpellBookItem = function(slot, bank) pickedUp[#pickedUp + 1] = slot end,
+}
+GetMacroInfo = function() end
+PlayerSpellsFrame.children = {}
+PlayerSpellsFrame.shown = true panels.center = PlayerSpellsFrame
+for i = 1, 2 do
+    local row = CreateFrame("Frame") row.parent = PlayerSpellsFrame row.slotIndex, row.spellBank = i, 0
+    PlayerSpellsFrame.children[i] = row
+    button(row, "Book" .. i, 100 * i, 300)
+end
+""")
+tick()
+check("on a spell Y puts it on a button", name() == "Book1" and g.bound("PAD4") == "StandardItemMore"
+      and g.bound("PAD3") is None and says("Cast", 8) and says("Put on a button", 6))
+hit("StandardItemMore")
+g.bound_items[1].pickup()
+check("by name, picked up from the book", g.bound_items[1].title == "Frostbolt" and list(g.pickedUp.values()) == [1])
+press("PADDRIGHT")
+check("a spell that is only ever on has neither", name() == "Book2" and g.bound("PAD4") is None
+      and "Cast" not in hints())
+lua.execute("PlayerSpellsFrame.shown = false panels.center = nil")
+tick()
+
+# A submenu.
+lua.execute("""
+openMenu = CreateFrame("Frame") lootLine = button(openMenu, "Loot method", 10, 40)
+""")
+g.callbacks["MenuProxy.OnShow"](None, g.openMenu)
+tick()
+lua.execute("""
+under = CreateFrame("Frame") button(under, "Free for all", 200, 40) button(under, "Group loot", 200, 20)
+""")
+g.callbacks["MenuProxy.OnShow"](None, g.under)
+tick(1)
+check("a submenu that opens takes the glow", name() == "Free for all")
+press("PADDLEFT")
+check("and the list it came from can be gone back to", name() == "Loot method")
+g.callbacks["MenuProxy.OnHide"](None, g.under)
+g.callbacks["MenuProxy.OnHide"](None, g.openMenu)
+lua.execute("openMenu = nil")
+tick()
+
+# A tip that comes up on its own.
+lua.execute("""
+tipFrame = CreateFrame("Frame") tipFrame.OkayButton = button(tipFrame, "TipOkay", 10, 10)
+HelpTip = { framePool = { EnumerateActive = function()
+    local done = false
+    return function() if done or not tipFrame.shown then return nil end done = true return tipFrame end
+end } }
+""")
+tick(1)
+check("with a tip up B closes it, and the D-pad and A stay the bars'",
+      g.bound("PAD2") == g.bound("7") or g.bound("PAD2") == "StandardDismissButton")
+check("by the tip's own button", g.bound("PAD2") == "StandardDismissButton" and g.bound("PADDUP") is None
+      and g.bound("PAD1") is None
+      and g.rawequal(g.named["StandardDismissButton"].attributes.clickbutton, g.tipFrame.OkayButton)
+      and says("Close this tip", 7))
+lua.execute("tipFrame.shown = false")
+tick(1)
+check("and B is Cancel again once it has gone", g.bound("PAD2") is None and hints() == "")
+
+# Moving actions on the bars.
+lua.execute("""
+HelpTip = nil
+function PickupAction(slot) held = slot picked = slot end
+StandardEditBars = window("StandardEditBars") StandardEditBars.shown = true
+StandardEditBars.CloseButton = button(StandardEditBars, nil, 500, 600)
+done = button(StandardEditBars, "StandardEditBarsDone", 100, 500)
+bars = CreateFrame("Frame")
+one = button(bars, "BarOne", 100, 50) one.action = 1
+two = button(bars, "BarTwo", 150, 50) two.action = 2
+barButtons = { one, two }
+put, held = {}, nil
+""")
+tick()
+check("moving actions starts on the bars, all shown", g.asked[len(g.asked)] is True
+      and g.bound("PAD1") == "StandardPlaceButton:LeftButton" and says("Pick up", 8) and says("Clear", 5))
+hit("StandardPlaceButton")
+check("A picks up", g.held == 1 and g.Standard.editFrom == 1 and says("Put down", 8))
+press("PADDRIGHT")
+hit("StandardPlaceButton")
+check("and puts down", list(g.put.values()) == [2] and g.held is None)
+hit("StandardItemMove")
+check("X takes it off the bar", g.picked == 2 and g.held is None)
+press("PADDUP")
+check("Done is above", name() == "StandardEditBarsDone")
+lua.execute("held = 9")
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
+check("a fight leaves what is held for the window to put back", g.held == 9)
+ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
+lua.execute("StandardEditBars.shown = false held = nil")
 tick()
 
 print()

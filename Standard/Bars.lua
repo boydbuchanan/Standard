@@ -72,7 +72,7 @@ local ICONS = {
 local MOUSE_ICONS = { BUTTON1 = "left", BUTTON2 = "right", BUTTON4 = "back", BUTTON5 = "forward" }
 local MEDIA = "Interface\\AddOns\\Standard\\Media\\mouse-"
 -- Raise this when the preset keys change, and they are set again at the next login.
-local PRESET = 7
+local PRESET = 8
 local PING = "TOGGLEPINGLISTENER"                  -- the game's ping, on the right stick's click
 local OLD_FOOD = "CLICK StandardFoodButton:LeftButton" -- what an earlier version put there
 
@@ -141,7 +141,12 @@ Standard.playButtons = {
         { atlas = "gamepad-targeting-hostile" }),
     -- With a tank or friend targeted: takes their target and, with Attack on Assist on, starts on it.
     draggable("Assist", "/assist", "Ability_Warrior_Challange"),
+    draggable("Follow", "/follow", 237554),
 }
+-- A picture known by its number rather than its name.
+for _, item in ipairs(Standard.playButtons) do
+    item.texture = type(item.icon) == "number" and item.icon or nil
+end
 
 -- Draws such a picture on texture.
 function Standard.DrawArt(texture, art)
@@ -423,7 +428,8 @@ local function updateOverlay()
             local visible = here and button and button:IsVisible()
             if outline then
                 outline:SetShown(layer == active and visible or false)
-                outline.glow:SetShown(kind == "bars") -- a held pad is shown by its size and backdrop
+                -- With all four rows up, which is held. A held pad is shown by its size and backdrop.
+                outline.glow:SetShown(kind == "bars" and view == "all")
                 outline.icon:SetAtlas(icons[1]:format(icons[2][n]))
             end
             if label then
@@ -816,6 +822,13 @@ local function build()
     inspect:SetAttribute("useOnKeyDown", false)
     inspect:RegisterForClicks("AnyUp")
 
+    -- Your own menu: loot method and threshold as party leader, and target icons.
+    local own = CreateFrame("Button", "StandardSelfButton", UIParent, "SecureActionButtonTemplate")
+    own:SetAttribute("type", "togglemenu")
+    own:SetAttribute("unit", "player")
+    own:SetAttribute("useOnKeyDown", false)
+    own:RegisterForClicks("AnyUp")
+
     buildSwitches()
     Standard.Clusters.Build(LAYERS)
     for layer in ipairs(LAYERS) do
@@ -933,6 +946,9 @@ local function presetKeys()
         end
     end
     list[#list + 1] = { "PADRSTICK", PING }
+    for _, mod in ipairs(PAD_MODS) do -- pressing the left stick in runs on, trigger held or not
+        list[#list + 1] = { mod .. "PADLSTICK", "TOGGLEAUTORUN" }
+    end
     return list
 end
 

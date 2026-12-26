@@ -9,6 +9,12 @@
 --     A puts it on the lit slot.
 --   * In the bags, a trigger held (Shift or Alt) puts the glow on the junk and sort buttons; let go, and
 --     it is back where it was.
+--   * With two windows open the D-pad stays in the one it is in: left and right cross over only from its
+--     edge, up and down never do. A trigger and a shoulder go straight to the next window.
+--   * A strip under the window says what A, X, Y and B do to what is lit.
+--   * On a spell or a macro, Y puts it on a button. At a trainer, A on a skill goes to Train, and X
+--     trains from anywhere. At a vendor the glow starts on selling the junk.
+--   * A tip or tutorial that comes up on its own leaves the D-pad alone; B closes it.
 --   * With nothing open, the keys are the action bar's again.
 --
 -- In a fight the game lets no key change, so as one starts the D-pad and the shoulders go back to the
@@ -38,6 +44,9 @@ local TURNS = { -- the same keys that turn the pages of a grid menu
     { name = "Next", keys = { "PADRSHOULDER", "0", "BUTTON5" }, step = 1 },
 }
 local SELECT_KEYS = { "PAD1", "8" }
+local X_KEYS, Y_KEYS = { "PAD3", "5" }, { "PAD4", "6" }
+-- The controller's picture for each, by the number Standard.PadIcon takes.
+local GLYPH = { a = 8, b = 7, x = 5, y = 6, lb = 9, rb = 10, lt = 13, rt = 14 }
 local CANCEL_KEYS = { "PAD2", "7" }
 local ACTIONS = { "StandardBagsJunkButton", "BagItemAutoSortButton" } -- what a trigger goes to
 local HELD = { "SHIFT-", "ALT-", "ALT-SHIFT-" } -- how the keys come through with a trigger down
@@ -69,7 +78,9 @@ end
 local focusKeys = keyOwner()            -- owns the D-pad and A while a window has them
 local escapeKeys = CreateFrame("Frame") -- owns B while it is Escape, in a fight too
 local tabKeys = keyOwner()              -- owns the shoulders while there are tabs to turn
-local itemKeys = keyOwner()             -- owns X and Y while the glow is on a bag slot
+local itemKeys = keyOwner()             -- owns X and Y where they do something to what is lit
+local tipKeys = keyOwner()              -- owns B while a tip is up and no window is
+local windowKeys = keyOwner()           -- owns a trigger with a shoulder while two windows are up
 local fighting = false                  -- from the first word of a fight: the game may not be locked yet
 local turners, turning = {}, false      -- the secure buttons the shoulders click
 local placing = false                   -- something is picked up, to go on an action bar
@@ -77,7 +88,17 @@ local slots, home = {}, nil             -- the bar buttons the glow can reach, a
 local cursor, press                     -- the glow, and the secure button A clicks
 local current, buttons = nil, {}        -- the lit button, and all the window's
 local pressing                          -- the mouse button A is bound to press with
-local onSlot = false                    -- X and Y are the item's
+local keysFor = ""                      -- what X and Y are bound to
+local dismissing                        -- the button B clicks to close a tip
+local ownerOf = {}                      -- the window each button is in
+local order, memory = {}, {}            -- the windows with buttons, and what was last lit in each
+local switched = false                  -- a trigger and a shoulder moved the glow: leave it there
+local editing = false                   -- actions on the bars are being moved
+local shopping = false                  -- a vendor was up at the last look
+local menus = {}                        -- every drop-down and submenu that is up, the newest last
+local newMenu                           -- one that has just opened, for the glow to go into
+local act                               -- the secure button X presses Train with
+local hints                             -- the strip that says what the keys do
 local lastSquare                        -- the bag square last lit: where to go back to after a list
 local resume                            -- what was lit as a trigger went down
 local swapKeys = keyOwner()             -- owns the keys with a trigger held, while it has the glow
@@ -101,6 +122,47 @@ local function gamepadUI()
     return _G.InputUtil ~= nil and _G.InputUtil.IsGamepadUIEnabled() == true
 end
 
+-- A submenu is a frame of its own that the menu's manager does not hand out, so each one is noted as
+-- it opens.
+if EventRegistry and EventRegistry.RegisterCallback then
+    local function forget(menu)
+        for i = #menus, 1, -1 do
+            if menus[i] == menu then
+                table.remove(menus, i)
+            end
+        end
+    end
+    EventRegistry:RegisterCallback("MenuProxy.OnShow", function(_, menu)
+        forget(menu)
+        menus[#menus + 1], newMenu = menu, menu
+    end, {})
+    EventRegistry:RegisterCallback("MenuProxy.OnHide", function(_, menu)
+        forget(menu)
+        newMenu = newMenu ~= menu and newMenu or nil
+    end, {})
+end
+
+-- Tips and tutorials that come up by themselves, each with the button that closes it.
+local function tips()
+    local list = {}
+    local function add(frame, okay, close)
+        if usable(frame) and frame:IsVisible() then
+            local button = okay and okay:IsVisible() and okay or close and close:IsVisible() and close
+            if button then
+                list[#list + 1] = { frame = frame, button = button }
+            end
+        end
+    end
+    local pool = _G.HelpTip and _G.HelpTip.framePool
+    if pool then
+        for frame in pool:EnumerateActive() do
+            add(frame, frame.OkayButton, frame.CloseButton)
+        end
+    end
+    add(_G.TutorialFrame, _G.TutorialFrameOkayButton, _G.TutorialFrameCloseButton)
+    return list
+end
+
 -- The windows that are up. A list or a popup is answered first, so it is then the only one.
 local function allWindows()
     local list, seen = {}, {}
@@ -110,7 +172,13 @@ local function allWindows()
             list[#list + 1] = frame
         end
     end
-    add(_G.Menu.GetManager():GetOpenMenu()) -- a drop-down or right-click list
+    local root = _G.Menu.GetManager():GetOpenMenu() -- a drop-down or right-click list
+    if root then
+        for i = #menus, 1, -1 do
+            add(menus[i]) -- its submenus, the newest first
+        end
+        add(root)
+    end
     if not list[1] then
         for _, name in ipairs(POPUPS) do
             add(_G[name])
@@ -124,6 +192,7 @@ local function allWindows()
     end
     add(GameMenuFrame)
     add(SettingsPanel)
+    add(_G.StandardEditBars)
     add(_G.StandardActionsWindow)
     add(LootFrame)
     add(ContainerFrameCombinedBags)
@@ -138,6 +207,11 @@ local function allWindows()
     for _, name in ipairs(UISpecialFrames) do
         if not NUDGES[name] then
             add(_G[name])
+        end
+    end
+    if list[1] then -- with a window up, a tip's button can be reached like any other
+        for _, tip in ipairs(tips()) do
+            add(tip.frame)
         end
     end
     return list
@@ -307,8 +381,12 @@ local function bagGoods(button)
         and button:GetID() > 0
 end
 
+local function merchantGoods(button)
+    return (button:GetName() or ""):find("^MerchantItem%d+ItemButton$") ~= nil
+end
+
 local function isSquare(button)
-    return bagGoods(button) or button.standardCell == true
+    return bagGoods(button) or merchantGoods(button) or button.standardCell == true
 end
 
 local function topmost(list, pattern)
@@ -324,7 +402,31 @@ local function topmost(list, pattern)
     return best
 end
 
+local function hasJunk()
+    for bag = 0, 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info and info.quality == 0 and not info.hasNoValue then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function shopOpen()
+    return usable(_G.MerchantFrame)
+end
+
 local function startingAt(list)
+    if shopOpen() then -- on selling the junk: the game's button, else the coin in the bags
+        local button = topmost(list, "^MerchantSellAllJunkButton$")
+            -- Only as the vendor comes up: going over to the bags later starts on the items.
+            or topmost(list, "^MerchantItem%d+ItemButton$") and hasJunk() and topmost(list, "^StandardBagsJunkButton$")
+        if button then
+            return button
+        end
+    end
     for _, pattern in ipairs(STARTS) do
         local button = topmost(list, pattern)
         if button then
@@ -354,12 +456,12 @@ end
 
 -- The nearest button that way, favouring the ones straight ahead. Between squares of the bags it is
 -- stricter: sideways never leaves the row, and up or down goes one row at a time.
-local function nearest(dx, dy)
+local function nearestOf(list, dx, dy)
     local fromX, fromY = spot(current)
     local best, score, square, first, second
     local inGrid = isSquare(current)
     local half = math.max(18 * current:GetEffectiveScale(), 1)
-    for _, button in ipairs(buttons) do
+    for _, button in ipairs(list) do
         if button ~= current then
             local x, y = spot(button)
             local along = (x - fromX) * dx + (y - fromY) * dy
@@ -384,8 +486,37 @@ local function nearest(dx, dy)
     return square or best
 end
 
-local function merchantGoods(button)
-    return (button:GetName() or ""):find("^MerchantItem%d+ItemButton$") ~= nil
+-- Up and down stay in the window the glow is in. Left and right leave it only when there is nothing
+-- further that way, and then to what is most nearly in line. The bar buttons are no window's, and are
+-- reached from any side.
+local function nearest(dx, dy)
+    local here, elsewhere = {}, {}
+    for _, button in ipairs(buttons) do
+        local list = ownerOf[button] == ownerOf[current] and here or elsewhere
+        list[#list + 1] = button
+    end
+    local found = nearestOf(here, dx, dy)
+    if found then
+        return found
+    end
+    if dy ~= 0 and ownerOf[current] then
+        local bars = {}
+        for _, button in ipairs(elsewhere) do
+            bars[#bars + 1] = not ownerOf[button] and button or nil
+        end
+        elsewhere = bars
+    end
+    local fromX, fromY = spot(current)
+    local best, score
+    for _, button in ipairs(elsewhere) do
+        local x, y = spot(button)
+        local along = (x - fromX) * dx + (y - fromY) * dy
+        local across = math.abs((x - fromX) * dy) + math.abs((y - fromY) * dx)
+        if along > 1 and (not score or along + 8 * across < score) then
+            best, score = button, along + 8 * across
+        end
+    end
+    return best
 end
 
 -- Goods in a shop or a bag are bought, sold and used with the right button.
@@ -446,24 +577,32 @@ local function tap(frame)
     end
 end
 
+-- A line of a list that has a list of its own: it opens as the mouse comes down on it, not on a click.
+local function hasSubmenu(frame)
+    if not frame.GetElementDescription then
+        return false
+    end
+    local ok, can = pcall(function() return frame:GetElementDescription():CanOpenSubmenu() end)
+    return ok and can == true
+end
+
 -- Points one of our secure buttons at what it presses. A side tab cannot be clicked, only tapped.
 local function aim(ours, target)
-    local click = target and clickable(target)
+    local click = target and clickable(target) and not hasSubmenu(target)
     ours.tap = not click and target or nil
     ours:SetAttribute("clickbutton", click and target or nil)
 end
 
--- X picks up the item, or puts down what is held; Y offers what else can be done with it.
-local ITEM_KEYS = { StandardItemMove = { "PAD3", "5" }, StandardItemMore = { "PAD4", "6" } }
-
-local function setItemKeys(want)
-    if want == onSlot then
+-- What X and Y click while the glow is where they do something.
+local function setContextKeys(x, y)
+    local want = (x or "") .. "/" .. (y or "")
+    if want == keysFor or (keysFor == "" and want == "/") then
         return
     end
-    onSlot = want
+    keysFor = want
     ClearOverrideBindings(itemKeys)
-    if want then
-        for name, keys in pairs(ITEM_KEYS) do
+    for name, keys in pairs({ [x or false] = X_KEYS, [y or false] = Y_KEYS }) do
+        if name then
             for _, key in ipairs(keys) do
                 SetOverrideBindingClick(itemKeys, true, key, name)
             end
@@ -471,9 +610,56 @@ local function setItemKeys(want)
     end
 end
 
+-- A spell of your own in the spellbook: its number and name, and whether it is one that is only ever on.
+local function spellOf(button)
+    local row = button:GetParent()
+    if not (row and row.slotIndex and row.spellBank and C_SpellBook) then
+        return nil
+    end
+    if Enum.SpellBookSpellBank and row.spellBank == Enum.SpellBookSpellBank.Pet then
+        return nil -- the pet's go on its own bar
+    end
+    local info = C_SpellBook.GetSpellBookItemInfo(row.slotIndex, row.spellBank)
+    if not info or info.isOffSpec
+        or (Enum.SpellBookItemType and info.itemType ~= Enum.SpellBookItemType.Spell) then
+        return nil
+    end
+    return row, info
+end
+
+-- A macro in the game's macro window: its number.
+local function macroOf(button)
+    local frame = _G.MacroFrame
+    if not (frame and frame.macroBase and button.GetElementData and button:IsEnabled()) then
+        return nil
+    end
+    local parent = button
+    while parent and parent ~= frame do
+        parent = parent:GetParent()
+    end
+    local index = parent and button:GetElementData()
+    return type(index) == "number" and frame:GetMacroDataIndex(index) or nil
+end
+
+local function putOnButton(item)
+    if Standard.Bind then
+        Standard.Bind(item) -- Actions.lua
+    end
+end
+
+-- X: the item is picked up or put down; on a bar being edited, the action comes off.
 local function moveItem()
-    if current and bagGoods(current) and not InCombatLockdown() then
+    if not current or InCombatLockdown() then
+        return
+    end
+    if bagGoods(current) then
         C_Container.PickupContainerItem(current:GetBagID(), current:GetID())
+    elseif editing and slots[current] then
+        if not GetCursorInfo() then
+            PickupAction(current.action)
+        end
+        ClearCursor()
+        Standard.editFrom = nil
     end
 end
 
@@ -510,7 +696,22 @@ end
 
 local function itemMenu()
     local button = current
-    if not button or not bagGoods(button) or InCombatLockdown() or GetCursorInfo() then
+    if not button or InCombatLockdown() or GetCursorInfo() then
+        return
+    end
+    if not bagGoods(button) then
+        local row, spell = spellOf(button)
+        if row and not spell.isPassive then
+            putOnButton({ title = spell.name, texture = spell.iconID, pickup = function()
+                C_SpellBook.PickupSpellBookItem(row.slotIndex, row.spellBank)
+            end })
+            return
+        end
+        local index = macroOf(button)
+        local name, icon = GetMacroInfo(index or 0)
+        if name then
+            putOnButton({ title = name, texture = icon, pickup = function() PickupMacro(index) end })
+        end
         return
     end
     local bag, slot = button:GetBagID(), button:GetID()
@@ -525,6 +726,15 @@ local function itemMenu()
                 C_Container.PickupContainerItem(bag, slot)
             end
         end)
+        if C_Item.GetItemSpell(info.itemID) then -- something that can be used from a bar
+            root:CreateButton("Put on a button", function()
+                C_Timer.After(0, function() -- after this list shuts
+                    local name = C_Item.GetItemInfo(info.itemID)
+                    putOnButton({ title = name or "Item", texture = info.iconFileID,
+                        pickup = function() C_Item.PickupItem(info.itemID) end })
+                end)
+            end)
+        end
         if (info.stackCount or 1) > 1 then
             root:CreateButton("Split in half", function()
                 if sameItem(bag, slot, info) then
@@ -567,8 +777,173 @@ local function triggerDown()
     return (IsShiftKeyDown() or IsAltKeyDown()) and true or false
 end
 
+local function inTrainer(button)
+    local frame = _G.ClassTrainerFrame
+    local parent = button
+    while parent and parent ~= frame do
+        parent = parent:GetParent()
+    end
+    return frame ~= nil and parent == frame
+end
+
+local function trainButton()
+    local button = _G.ClassTrainerTrainButton
+    return usable(button) and button:IsVisible() and button or nil
+end
+
+-- What A does to what is lit, in a word, or nothing.
+local function wordFor(button)
+    if slots[button] then
+        if not editing then
+            return "Put it here"
+        end
+        return GetCursorInfo() and "Put down" or "Pick up"
+    end
+    if bagGoods(button) then
+        if GetCursorInfo() then
+            return "Put down"
+        end
+        local info = C_Container.GetContainerItemInfo(button:GetBagID(), button:GetID())
+        if not info then
+            return nil
+        elseif shopOpen() then
+            return "Sell"
+        elseif usable(_G.BankFrame) then
+            return "Deposit"
+        elseif usable(_G.SendMailFrame) then
+            return "Attach"
+        elseif usable(_G.TradeFrame) then
+            return "Trade"
+        elseif C_Item.IsEquippableItem and C_Item.IsEquippableItem(info.itemID) then
+            return "Equip"
+        elseif C_Item.GetItemSpell(info.itemID) then
+            return "Use"
+        elseif info.hasLoot then
+            return "Open"
+        end
+        return nil
+    end
+    if merchantGoods(button) then
+        return _G.MerchantFrame.selectedTab == 2 and "Buy back" or "Buy"
+    end
+    local name = button:GetName()
+    if name == "MerchantSellAllJunkButton" or (name == "StandardBagsJunkButton" and shopOpen()) then
+        return "Sell junk"
+    elseif name == "ClassTrainerTrainButton" then
+        return "Train"
+    end
+    local row, spell = spellOf(button)
+    if row then
+        return not spell.isPassive and "Cast" or nil
+    end
+    if type(button.item) == "table" and button.item.title then -- a square of the Standard window
+        return "Put on a button"
+    end
+    return "Select"
+end
+
+local function glyph(name)
+    return "|A:" .. Standard.PadIcon(GLYPH[name]) .. ":18:18|a "
+end
+
+local function hintFor(button)
+    local parts = {}
+    local function add(keys, word)
+        if word then
+            parts[#parts + 1] = keys .. word
+        end
+    end
+    add(glyph("a"), wordFor(button))
+    if bagGoods(button) and not slots[button] then
+        add(glyph("x"), GetCursorInfo() and "Put down" or "Move")
+        add(glyph("y"), "More")
+    elseif editing and slots[button] then
+        add(glyph("x"), "Clear")
+    else
+        local row, spell = spellOf(button)
+        if (row and not spell.isPassive) or macroOf(button) then
+            add(glyph("y"), "Put on a button")
+        end
+    end
+    if trainButton() and inTrainer(button) and button ~= trainButton() then
+        add(glyph("x"), "Train")
+    end
+    if turning then
+        add(glyph("lb") .. glyph("rb"), "Tabs")
+    end
+    if #order > 1 then
+        add(glyph("lt") .. glyph("lb"), "Next window")
+    end
+    for _, name in ipairs(ACTIONS) do
+        if bagGoods(button) and _G[name] and _G[name]:IsVisible() then
+            add(glyph("lt"), name == "StandardBagsJunkButton" and "Junk and sort" or "Sort")
+            break
+        end
+    end
+    add(glyph("b"), editing and "Done" or "Close")
+    return table.concat(parts, "    ")
+end
+
+-- The strip: under frame, or over it where there is no room under.
+local function showHints(text, frame)
+    if not hints then
+        hints = CreateFrame("Frame", "StandardHints", UIParent)
+        hints:SetFrameStrata("TOOLTIP")
+        hints:SetClampedToScreen(true)
+        local back = hints:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0, 0, 0, 0.8)
+        hints.text = hints:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        hints.text:SetPoint("CENTER")
+    end
+    hints.text:SetText(text)
+    hints:SetSize(math.max(1, hints.text:GetStringWidth()) + 24, 28)
+    hints:ClearAllPoints()
+    local _, bottom = nil, nil
+    if frame and frame.GetRect then
+        _, bottom = frame:GetRect()
+    end
+    if not frame then
+        hints:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
+    elseif bottom and bottom * frame:GetEffectiveScale() < 40 then
+        hints:SetPoint("BOTTOM", frame, "TOP", 0, 4)
+    else
+        hints:SetPoint("TOP", frame, "BOTTOM", 0, -4)
+    end
+    hints:Show()
+end
+
+local function hideHints()
+    if hints then
+        hints:Hide()
+    end
+end
+
+local function keysAt(button)
+    local x, y
+    if slots[button] then
+        x = editing and "StandardItemMove" or nil
+    elseif bagGoods(button) then
+        x, y = "StandardItemMove", "StandardItemMore"
+    else
+        local row, spell = spellOf(button)
+        if (row and not spell.isPassive) or macroOf(button) then
+            y = "StandardItemMore"
+        end
+    end
+    local train = trainButton()
+    if train and inTrainer(button) then
+        x = "StandardActButton"
+        act:SetAttribute("clickbutton", train)
+    end
+    setContextKeys(x, y)
+end
+
 local function focus(button)
-    setItemKeys(bagGoods(button) and not slots[button] or false)
+    keysAt(button)
+    if ownerOf[button] then
+        memory[ownerOf[button]] = button
+    end
     if isSquare(button) then
         lastSquare = button
     end
@@ -597,6 +972,56 @@ local function focus(button)
             SetOverrideBindingClick(focusKeys, false, key, target, mouse)
         end
     end
+    showHints(hintFor(button), ownerOf[button] or editing and _G.StandardEditBars or nil)
+end
+
+-- A trigger and a shoulder: the next window, on what was last lit in it.
+local function switchWindow(step)
+    if not current or #order < 2 or fighting or InCombatLockdown() then
+        return
+    end
+    local at = 1
+    for i, window in ipairs(order) do
+        at = window == ownerOf[current] and i or at
+    end
+    local window = order[(at - 1 + step) % #order + 1]
+    local there = {}
+    for _, button in ipairs(order.all) do
+        if ownerOf[button] == window then
+            there[#there + 1] = button
+        end
+    end
+    local lit = memory[window]
+    local found = false
+    for _, button in ipairs(there) do
+        found = found or button == lit
+    end
+    if swapped then -- the trigger was showing the bags' buttons: not while changing window
+        switched = true
+        setSwapped(false)
+    end
+    switched = switched or IsShiftKeyDown() or IsAltKeyDown()
+    buttons = order.all
+    lit = found and lit or startingAt(there)
+    if lit then
+        focus(lit)
+    end
+end
+
+local switching = false
+local function setSwitching(want)
+    if want == switching then
+        return
+    end
+    switching = want
+    ClearOverrideBindings(windowKeys)
+    for _, mods in ipairs(want and HELD or {}) do
+        for _, way in ipairs(TURNS) do
+            for _, key in ipairs(way.keys) do
+                SetOverrideBindingClick(windowKeys, true, mods .. key, "StandardWindow" .. way.name)
+            end
+        end
+    end
 end
 
 -- While something is picked up every bar has to be there, in All or Active. If our window goes while
@@ -607,7 +1032,8 @@ local function setPlacing(on)
     end
     placing = on
     Standard.SetPlacing(on) -- Bars.lua
-    if not on and not up(_G.StandardActionsWindow) then
+    -- The window for moving actions puts back what is held as it closes, so that is left to it.
+    if not on and not up(_G.StandardActionsWindow) and not up(_G.StandardEditBars) then
         ClearCursor()
     end
 end
@@ -719,10 +1145,14 @@ local function release()
     current, buttons, pressing, home, slots = nil, {}, nil, nil, {}
     lastSquare = nil -- the bags open again on their first item
     resume = nil
+    ownerOf, order, memory = {}, {}, {}
+    switched, editing = false, false
+    setSwitching(false)
     setSwapped(false)
     Standard.focused = nil
     cursor:Hide()
-    setItemKeys(false)
+    setContextKeys()
+    hideHints()
     ClearOverrideBindings(focusKeys)
     ClearOverrideBindings(tabKeys)
     turning = false
@@ -745,7 +1175,28 @@ local function build()
             tap(self.tap)
         end
     end
-    press:SetScript("PostClick", tapped)
+    press:SetScript("PostClick", function(self)
+        tapped(self)
+        -- A skill picked at a trainer: on to Train.
+        local train = trainButton()
+        if train and current and current ~= train and current.money and inTrainer(current)
+            and train:IsEnabled() then
+            focus(train)
+        end
+    end)
+    local dismiss = CreateFrame("Button", "StandardDismissButton", UIParent, "SecureActionButtonTemplate")
+    dismiss:SetAttribute("type", "click")
+    dismiss:SetAttribute("useOnKeyDown", false)
+    dismiss:RegisterForClicks("AnyUp")
+    act = CreateFrame("Button", "StandardActButton", UIParent, "SecureActionButtonTemplate")
+    act:SetAttribute("type", "click")
+    act:SetAttribute("useOnKeyDown", false)
+    act:RegisterForClicks("AnyUp")
+    for _, way in ipairs(TURNS) do
+        local button = CreateFrame("Button", "StandardWindow" .. way.name, UIParent)
+        button:RegisterForClicks("AnyDown")
+        button:SetScript("OnClick", function() switchWindow(way.step) end)
+    end
     for i, way in ipairs(TURNS) do
         local turner = CreateFrame("Button", "StandardTab" .. way.name, UIParent, "SecureActionButtonTemplate")
         turner:SetAttribute("type", "click")
@@ -757,14 +1208,21 @@ local function build()
     local place = CreateFrame("Button", "StandardPlaceButton", UIParent)
     place:RegisterForClicks("AnyUp")
     place:SetScript("OnClick", function()
-        if current and slots[current] and not InCombatLockdown() then
-            PlaceAction(current.action) -- what was there, if anything, is now picked up
+        if not (current and slots[current]) or InCombatLockdown() then
+            return
         end
+        if GetCursorInfo() then
+            PlaceAction(current.action) -- what was there, if anything, is now picked up
+        elseif editing then
+            PickupAction(current.action)
+            Standard.editFrom = current.action -- where it goes back if nothing else is chosen
+        end
+        focus(current) -- the strip says what a press does now
     end)
-    for name, act in pairs({ StandardItemMove = moveItem, StandardItemMore = itemMenu }) do
+    for name, what in pairs({ StandardItemMove = moveItem, StandardItemMore = itemMenu }) do
         local button = CreateFrame("Button", name, UIParent)
         button:RegisterForClicks("AnyDown")
-        button:SetScript("OnClick", act)
+        button:SetScript("OnClick", what)
     end
     for _, way in ipairs(MOVES) do
         local button = CreateFrame("Button", "StandardFocus" .. way.name, UIParent)
@@ -786,9 +1244,28 @@ end
 local function scan(windows)
     local found, isTab = {}, {}
     local turns, at
+    ownerOf, order = {}, {}
+    editing = up(_G.StandardEditBars)
+    local shop = shopOpen()
+    local fresh = shop and not shopping -- a vendor just come up: start on selling the junk
+    shopping = shop
+    local tipFrames = {}
+    for _, tip in ipairs(tips()) do
+        tipFrames[tip.frame] = true
+    end
     for _, window in ipairs(windows) do
         local seen = { side = {} }
-        collect(window, found, seen, closeButtonOf(window), nil, 0)
+        local theirs, any = {}, false
+        -- A tip's X is all there is of it, so that one is not left to B as a window's is.
+        collect(window, theirs, seen, not tipFrames[window] and closeButtonOf(window) or nil, nil, 0)
+        for _, button in ipairs(theirs) do
+            if not ownerOf[button] then -- a tip inside a window is among its buttons already
+                found[#found + 1], ownerOf[button], any = button, window, true
+            end
+        end
+        if any then
+            order[#order + 1] = window
+        end
         local list, shown = tabsOf(window, seen)
         for _, tab in pairs(list or {}) do
             if tab then
@@ -813,22 +1290,28 @@ local function scan(windows)
             content[#content + 1] = button
         end
     end
-    setPlacing(up(_G.StandardActionsWindow) and GetCursorInfo() ~= nil)
+    setPlacing(editing or (up(_G.StandardActionsWindow) and GetCursorInfo() ~= nil))
     local wasSlot = slots[current]
     slots = {}
     if placing then
         for _, button in ipairs(Standard.SlotButtons()) do
             slots[button] = true
             found[#found + 1] = button
+            if editing then
+                content[#content + 1] = button
+            end
         end
     end
+    order.all = found
+    setSwitching(#order > 1)
     local actions = {}
     for _, name in ipairs(ACTIONS) do
         if _G[name] and isIn(content, _G[name]) then
             actions[#actions + 1] = _G[name]
         end
     end
-    local holding = triggerDown() and actions[1] ~= nil and not placing
+    switched = switched and triggerDown()
+    local holding = triggerDown() and actions[1] ~= nil and not placing and not switched
     local back = swapped and not holding
     if holding then
         if not swapped then
@@ -839,6 +1322,9 @@ local function scan(windows)
     buttons = found
     setTurns(turns, at)
     local lit = current and isIn(found, current) and current
+    if fresh then
+        lit, lastSquare = nil, nil
+    end
     if back then
         lit = resume and isIn(found, resume) and resume or nil -- the trigger is let go
     elseif holding then
@@ -857,8 +1343,22 @@ local function scan(windows)
     end
     Standard.focused = true
     setSwapped(holding)
+    if newMenu then -- a list, or a list's own list, has just opened: into it
+        local within = {}
+        for _, button in ipairs(content) do
+            if ownerOf[button] == newMenu then
+                within[#within + 1] = button
+            end
+        end
+        if within[1] then
+            lit, newMenu = startingAt(within), nil
+        end
+    end
     if not lit and lastSquare and isIn(found, lastSquare) then
         lit = lastSquare -- its own list has shut: stay on the item
+    end
+    if not lit and editing then
+        lit = slots[found[#found]] and Standard.SlotButtons()[1] -- on the bars, not on Done
     end
     focus(lit or startingAt(content) or found[1])
 end
@@ -951,7 +1451,32 @@ local function look(windows)
     end
 end
 
+-- With a tip up and nothing else, B closes it: the D-pad and A stay the action bar's.
+local function setDismiss(tip)
+    local button = tip and tip.button
+    if button == dismissing then
+        return
+    end
+    dismissing = button
+    ClearOverrideBindings(tipKeys)
+    if not button then
+        if not current then
+            hideHints()
+        end
+        return
+    end
+    build()
+    local close = _G.StandardDismissButton
+    close:SetAttribute("clickbutton", button)
+    for _, key in ipairs(CANCEL_KEYS) do
+        if GetBindingAction(key) == Standard.cancel.command then
+            SetOverrideBindingClick(tipKeys, true, key, "StandardDismissButton")
+        end
+    end
+end
+
 local function letGo()
+    setDismiss(nil)
     release()
     if Standard.cancel then
         setEscape(false)
@@ -1002,7 +1527,9 @@ frame:SetScript("OnEvent", function(_, event)
         ClearOverrideBindings(focusKeys)
         ClearOverrideBindings(tabKeys)
         ClearOverrideBindings(itemKeys)
-        onSlot = false
+        ClearOverrideBindings(tipKeys)
+        ClearOverrideBindings(windowKeys)
+        keysFor, dismissing, switching = "", nil, false
         turning = false
         if Standard.cancel and Standard.BarsOn() and not gamepadUI() then
             setEscape(true)
@@ -1030,5 +1557,10 @@ frame:SetScript("OnUpdate", function(_, elapsed)
     if #windows ~= windowCount or elapsedSince >= RESCAN then
         windowCount, elapsedSince = #windows, 0
         look(windows)
+        local tip = not windows[1] and not gamepadUI() and tips()[1] or nil
+        setDismiss(tip)
+        if tip then
+            showHints(glyph("b") .. "Close this tip", tip.frame)
+        end
     end
 end)

@@ -677,7 +677,7 @@ ticker.scripts.OnUpdate(ticker, 0.25)
 
 check("our own buttons are offered for dragging",
       [b.title for b in g.Standard.playButtons.values()]
-      == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy", "Assist"]
+      == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy", "Assist", "Follow"]
       and all(len(b.body) <= 255 for b in g.Standard.playButtons.values()))
 side = {t.strings[1].value: (t.anchor, t.corner) for t in tags(g)}
 check("each tag sits under its own cluster, by the Select button",
@@ -1054,7 +1054,7 @@ check("and rearranged again when it closes",
 hold(2, shift=True)
 check("a trigger swaps which row is seen",
       (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (0, 1)
-      and glows() == bar("MultiBarBottomLeftButton"))
+      and glows() == [])  # one row is all there is to see: nothing to pick out
 hold(1)
 slash("all")
 fire("MODIFIER_STATE_CHANGED")

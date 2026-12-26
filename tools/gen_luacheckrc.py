@@ -29,7 +29,7 @@ EXTRA_READ = [
     "MERCHANT_ITEMS_PER_PAGE", "TooltipDataProcessor",  # the vendor window and tooltips
     "BACKPACK_TOOLTIP", "NUM_BAG_FRAMES", "NUM_REAGENTBAG_FRAMES",  # the bags
     "UnitUsesAmmo",
-    "ContainerFrameMixin", "MenuUtil",
+    "ContainerFrameMixin", "MenuUtil", "EventRegistry",
 ]
 
 lines = []
