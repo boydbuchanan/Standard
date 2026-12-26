@@ -1,0 +1,22 @@
+# Pushing a tag such as v0.44 makes a release with the two addons zipped, ready to extract into
+# Interface\AddOns.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Zip the addons
+        run: zip -r "Standard-${GITHUB_REF_NAME#v}.zip" Standard StandardBags
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" "Standard-${GITHUB_REF_NAME#v}.zip" --title "Standard ${GITHUB_REF_NAME#v}" --generate-notes
