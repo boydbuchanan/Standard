@@ -264,7 +264,13 @@ function UnitIsDead(u) return units[u] ~= nil and units[u].dead == true end
 pad = nil
 C_GamePad = { GetActiveDeviceID = function() return pad and 1 end,
               GetDeviceMappedState = function() return pad and { labelStyle = pad } end }
-cvars = { softTargetInteract = "1", softTargetEnemy = "1", autoRangedCombat = "0", InputDeviceInterfaceStyle = "0",
+freeSlots, ammo, usesAmmo = 17, 200, false
+C_Container = { CalculateTotalNumberOfFreeBagSlots = function() return freeSlots end }
+function UnitUsesAmmo() return usesAmmo end
+function GetInventoryItemID(unit, slot) assert(slot == 0) if ammo > 0 then return 2512 end end
+function GetInventoryItemCount(unit, slot) assert(slot == 0) return ammo end
+cvars = { showTargetOfTarget = "0", assistAttack = "0",
+          softTargetInteract = "1", softTargetEnemy = "1", autoRangedCombat = "0", InputDeviceInterfaceStyle = "0",
           GamePadEnable = "0", GamePadEmulateShift = "PADLTRIGGER", GamePadEmulateCtrl = "none",
           GamePadEmulateAlt = "none", GamePadCursorAutoEnable = "1", GamePadCursorLeftClick = "PADRTRIGGER",
           GamePadCursorRightClick = "PADRSHOULDER" }
@@ -427,8 +433,8 @@ slash = g.SlashCmdList["STANDARD"]
 ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
 binds = g.binds
 
-check("the menu bar is see-through, the bag bar left alone",
-      g.MicroMenu.alpha == 0 and g.BagsBar.alpha == 1 and g.bagSlot.mouse is True)
+check("the menu bar and bag bar are see-through",
+      g.MicroMenu.alpha == 0 and g.BagsBar.alpha == 0 and g.bagSlot.mouse is False)
 check("and its buttons cannot be clicked", g.microButton.mouse is False)
 check("no buttons of ours are left in the corner",
       not [f for f in ours(g, kind="Button") if f.template is None and f.anchor is not None
@@ -504,6 +510,13 @@ check("the game's stick cursor is off, so it cannot take the right trigger",
 check("self-cast key off and keys saved", g.selfCast == "NONE" and g.saves == 1)
 fire("PLAYER_ENTERING_WORLD")
 check("and not set again on the next loading screen", g.saves == 1)
+check("target of target, attack on assist and auto shot are on",
+      (g.cvars.showTargetOfTarget, g.cvars.assistAttack, g.cvars.autoRangedCombat) == ("1", "1", "1"))
+g.cvars.showTargetOfTarget, g.cvars.softTargetInteract, g.cvars.GamePadCursorAutoEnable = "0", "1", "1"
+fire("PLAYER_ENTERING_WORLD")
+check("and are put back on if something turns them off; the rest is left as you have it",
+      (g.cvars.showTargetOfTarget, g.cvars.softTargetInteract, g.cvars.GamePadCursorAutoEnable) == ("1", "3", "1"))
+g.cvars.GamePadCursorAutoEnable = "0"
 
 # What is drawn.
 check("nothing held outlines bar 1", outlined(g) == bar("ActionButton"))
@@ -595,6 +608,48 @@ check("one with no key keeps its name", by_button["MultiBarRightButton9"].window
 g.texts[57] = None
 ticker.scripts.OnUpdate(ticker, 0.25)
 
+# The Bags button shows the room left, and the ammunition left for those who shoot it.
+def counts():
+    return [t.value for f in g.frames.values() for t in f.strings.values()
+            if t.value in (17, 3, 200, 0) or t.value == ""]
+
+
+def shows(value):
+    return any(t.value == value for f in g.frames.values() for t in f.strings.values())
+
+
+check("free bag spaces are on the Bags button", shows(17) and not shows(200))
+g.usesAmmo, g.freeSlots = True, 3
+ticker.scripts.OnUpdate(ticker, 0.25)
+check("and the ammunition, with a bow or gun", shows(3) and shows(200))
+g.ammo = 0
+ticker.scripts.OnUpdate(ticker, 0.25)
+check("none left reads 0", shows(0) and not shows(200))
+g.usesAmmo, g.ammo = False, 200
+
+# Which button a press is for, when putting an action on one.
+lua.execute("""
+    function target(layer, key)
+        local button, label = Standard.BindTarget(layer, key)
+        for _, bar in ipairs({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+                "MultiBarRightButton" }) do
+            for n = 1, 12 do
+                if button and _G[bar .. n] == button then return bar .. n .. " " .. label end
+            end
+        end
+        return label or "nothing"
+    end
+""")
+check("a press names a bar button, by controller, keyboard or mouse",
+      g.target(2, "PADDUP") == g.target(2, "2") == "MultiBarBottomLeftButton2 LT + D-pad up"
+      and g.target(3, "BUTTON4") == "MultiBarBottomRightButton9 RT + LB")
+check("the fixed ones are refused", g.target(1, "PAD1") == "A is Jump. Pick another."
+      and "Pick another" in g.target(1, "PADBACK"))
+check("X, Y and B are taken too, on either kind of key",
+      all("Pick another" in g.target(1, k) for k in ("PAD3", "PAD4", "PAD2", "5", "6", "7")))
+check("a trigger frees the face buttons", g.target(4, "PAD1") == "MultiBarRightButton8 LT + RT + A")
+check("other keys are no button", g.target(1, "Q") == "nothing" and g.target(1, "ESCAPE") == "nothing")
+
 # A slot holding Interact, Inspect, Cancel or Jump is drawn with the game's controller picture.
 lua.execute("""
     macroBodies = {}
@@ -617,7 +672,7 @@ ticker.scripts.OnUpdate(ticker, 0.25)
 
 check("our own buttons are offered for dragging",
       [b.title for b in g.Standard.playButtons.values()]
-      == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy"]
+      == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy", "Assist"]
       and all(len(b.body) <= 255 for b in g.Standard.playButtons.values()))
 side = {t.strings[1].value: (t.anchor, t.corner) for t in tags(g)}
 check("each tag sits under its own cluster, by the Select button",
@@ -709,7 +764,8 @@ check("undo restores the original keys, even after running twice",
       dict(g.binds) == dict(g.original) and g.selfCast == "ALT")
 check("and the game settings",
       (g.cvars.softTargetInteract, g.cvars.softTargetEnemy, g.cvars.autoRangedCombat,
-       g.cvars.GamePadEmulateShift) == ("1", "1", "0", "PADLTRIGGER"))
+       g.cvars.GamePadEmulateShift) == ("1", "1", "0", "PADLTRIGGER")
+      and (g.cvars.showTargetOfTarget, g.cvars.assistAttack) == ("0", "0"))
 check("covers go with the keys; labels stay", covered(g) == [] and len(labels(g)) == 48)
 saves = g.saves
 fire("PLAYER_ENTERING_WORLD")
@@ -728,8 +784,8 @@ check("bars off puts the game's bars and labels back",
       and clickable(g) == [] and in_menu_bar())
 slash("bars on")
 check("bars on again", g.MicroMenu.alpha == 0 and covered(g) == COVERS)
-slash("big")
-check("Big / Compact still works", abs(g.UIParent.scale - 0.96) < 1e-6)
+slash("size 150")
+check("the size still works", abs(g.UIParent.scale - 0.96) < 1e-6)
 g.MainActionBar.visible = False
 ticker.scripts.OnUpdate(ticker, 0.25)
 check("covers go with their bar", "ActionButton5" not in covered(g) and "MultiBarBottomLeftButton11" in covered(g))
@@ -912,11 +968,12 @@ check("a trigger swaps which is seen",
       and clicks["MultiBarBottomLeftButton12"].level > g.MultiBarBottomLeftButton12.level)
 hold(1)
 
-slash("small")
-check("Small: all four, compact", (g.StandardDB.view, g.StandardDB.mode) == ("all", "compact")
+slash("all")
+check("All: all four", g.StandardDB.view == "all"
       and g.MultiBarBottomLeftButton1.alpha == 1 and is_on("MultiBarBottomLeftButton1", "MultiBarBottomLeft", -131, 0))
-slash("large")
-check("Large: the one in use, big", (g.StandardDB.view, g.StandardDB.mode) == ("active", "big")
+slash("active")
+slash("size 150")
+check("Active at a bigger size: the one in use", g.StandardDB.view == "active"
       and abs(g.UIParent.scale - 0.96) < 1e-6 and g.MultiBarBottomLeftButton1.alpha == 0)
 g.inCombat = True
 slash("all")

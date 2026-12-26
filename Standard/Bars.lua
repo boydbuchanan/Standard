@@ -1,8 +1,8 @@
 -- Standard: the action bars, the same for keyboard and controller.
 --   * Sets itself up: key bindings, controller bindings, game settings and the screen layout.
 --   * Each bar is drawn as a controller or as a row (Clusters.lua); the screen layouts are in Layout.lua.
---   * The game's menu bar is put away: Start opens the menus. Its bag bar stays, to equip and swap
---     bags, and is moved in Edit Mode like the game's other pieces.
+--   * The game's menu bar and bag bar are put away: Start opens the menus and Select the bags. The
+--     Bags button shows the room left in them, and the ammunition left.
 --   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
 --   * Fixed buttons: the controller's four actions and the two targets on the main bar; bags, menus,
 --     the map, consumables and the game's windows on Select and Start.
@@ -10,8 +10,8 @@
 --   * What an open window does with the keys is in Focus.lua.
 --
 -- The four bars and their buttons are the game's own. The bars are never touched from here: Edit Mode
--- replaces SetScale, SetPoint and Hide on them, and calling those from an addon taints it. The menu bar is
--- only made see-through (SetAlpha, which it leaves alone) and unclickable.
+-- replaces SetScale, SetPoint and Hide on them, and calling those from an addon taints it. The menu and bag
+-- bars are only made see-through (SetAlpha, which it leaves alone) and unclickable.
 
 local Standard = _G.Standard
 
@@ -139,6 +139,8 @@ Standard.playButtons = {
         { atlas = "gamepad-targeting-friendly" }),
     draggable("Target enemy", "/targetenemy", "Ability_Hunter_SniperShot", "0 / RB",
         { atlas = "gamepad-targeting-hostile" }),
+    -- With a tank or friend targeted: takes their target and, with Attack on Assist on, starts on it.
+    draggable("Assist", "/assist", "Ability_Warrior_Challange"),
 }
 
 -- Draws such a picture on texture.
@@ -376,10 +378,33 @@ local function layoutKey()
     return kind == "bars" and Standard.GetView() == "active" and "active" or kind
 end
 
+-- On the Bags button: the room left in your bags, and for a bow or gun the ammunition left.
+local bagCounts
+
+local function countOn(cover, point, x)
+    local text = cover:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    text:SetPoint(point, x, 4)
+    return text
+end
+
+local function updateCounts()
+    if not bagCounts then
+        return
+    end
+    bagCounts.free:SetText(C_Container.CalculateTotalNumberOfFreeBagSlots())
+    local ammo = ""
+    if UnitUsesAmmo and UnitUsesAmmo("player") then -- slot 0 is the ammunition's
+        ammo = GetInventoryItemID("player", 0) and GetInventoryItemCount("player", 0) or 0
+    end
+    bagCounts.ammo:SetText(ammo)
+    bagCounts.ammo:SetTextColor(1, ammo == 0 and 0.2 or 0.82, ammo == 0 and 0.2 or 0)
+end
+
 local function updateOverlay()
     if not built then
         return
     end
+    updateCounts()
     local on = barsOn()
     local held, view, kind = activeLayer(), viewShown(), Standard.GetKind()
     local active = on and held
@@ -769,6 +794,10 @@ local function build()
                 labels[layer][n] = makeLabel(button, n)
                 if FIXED[layer][n] then
                     covers[layer][n] = makeCover(button, FIXED[layer][n], n)
+                    if FIXED[layer][n].command == "OPENALLBAGS" then
+                        local cover = covers[layer][n]
+                        bagCounts = { free = countOn(cover, "BOTTOMRIGHT", -4), ammo = countOn(cover, "BOTTOMLEFT", 4) }
+                    end
                     if FIXED[layer][n].macro then
                         clicks[layer][n] = makeClick(button, FIXED[layer][n])
                     end
@@ -816,6 +845,7 @@ local function apply()
     local on = barsOn()
     placeGameMenuButton(nil)
     setGameBar(MicroMenu, not on)
+    setGameBar(BagsBar, not on) -- the bags are on Select, with their counts
     barArt(not on)
     local kind = Standard.GetKind()
     Standard.Clusters.Apply(on and not editing(), viewShown(), kind)
@@ -840,6 +870,35 @@ Standard.RefreshBars = updateOverlay
 function Standard.SetPlacing(on)
     placing = on
     apply()
+end
+
+-- The bar button a press is for, to put an action on (Actions.lua). layer: 1 nothing held, 2 the
+-- left trigger, 3 the right, 4 both. key: what was pressed, a controller button or a keyboard key.
+-- Gives the button and its name, or nil and why not. Nothing at all for a key that is not a button's.
+function Standard.BindTarget(layer, key)
+    local n
+    for i = 1, BAR_SIZE do
+        if PAD[i] == key or KEYS[i] == key or MOUSE[i] == key then
+            n = i
+        end
+    end
+    if not n then
+        return
+    end
+    local info = LAYERS[layer]
+    local label = Standard.BindName(layer, n)
+    local fixed = FIXED[layer][n]
+    if fixed and GetBindingAction(info.mods[1] .. KEYS[n]) == fixed.command then
+        return nil, label .. " is " .. fixed.label .. ". Pick another."
+    end
+    return _G[info.button .. n], label
+end
+
+local HELD_NAMES = { "", "LT + ", "RT + ", "LT + RT + " }
+local BUTTON_NAMES = { "D-pad left", "D-pad up", "D-pad right", "D-pad down", "X", "Y", "B", "A",
+    "LB", "RB", "Select", "Start" }
+function Standard.BindName(layer, n)
+    return HELD_NAMES[layer] .. BUTTON_NAMES[n]
 end
 
 -- The buttons that take an action: the four bars', less those we have put a fixed action over.
@@ -903,9 +962,11 @@ end
 -- second keyboard: the game's separate controller screen off, left trigger Shift, right trigger Alt.
 local function gameSettings()
     return {
-        { save = "interact", cvar = "softTargetInteract", value = Enum.SoftTargetEnableFlags.Any },
+        { save = "interact", cvar = "softTargetInteract", value = Enum.SoftTargetEnableFlags.Any, keep = true },
         { save = "actionTargeting", cvar = "softTargetEnemy", value = Enum.SoftTargetEnableFlags.Any },
-        { save = "autoRanged", cvar = "autoRangedCombat", value = 1 },
+        { save = "autoRanged", cvar = "autoRangedCombat", value = 1, keep = true },
+        { save = "targetOfTarget", cvar = "showTargetOfTarget", value = 1, keep = true },
+        { save = "assist", cvar = "assistAttack", value = 1, keep = true },
         { save = "padScreen", cvar = "InputDeviceInterfaceStyle", value = Enum.InputDeviceInterfaceType.Mkb },
         { save = "padOn", cvar = "GamePadEnable", value = 1 },
         { save = "padShift", cvar = "GamePadEmulateShift", value = "PADLTRIGGER" },
@@ -1062,6 +1123,25 @@ end
 
 -- Setup ---------------------------------------------------------------------
 
+-- The settings marked keep are looked at each time and set if they are off, since a new computer or
+-- the server's copy of your settings can undo them. Not once your own have been put back.
+local function keepSettings()
+    local owner = bindingOwner()
+    if not db or InCombatLockdown() or db.bars == false or (db.keysOff and db.keysOff[owner]) then
+        return
+    end
+    local backup = db.keyBackup and db.keyBackup[owner]
+    for _, setting in ipairs(gameSettings()) do
+        local old = setting.keep and GetCVar(setting.cvar)
+        if old and old ~= tostring(setting.value) then
+            if backup and backup[setting.save] == nil then
+                backup[setting.save] = old
+            end
+            SetCVar(setting.cvar, setting.value)
+        end
+    end
+end
+
 -- Keys, controller, settings and where the bars go are all set without asking.
 local function setup()
     if not built or InCombatLockdown() or not barsOn() then
@@ -1179,6 +1259,9 @@ frame:SetScript("OnEvent", function(_, event)
     apply()
     if event ~= "PLAYER_LOGIN" then
         setup()
+    end
+    if event == "PLAYER_ENTERING_WORLD" then
+        keepSettings()
     end
 end)
 -- Bars can be shown or hidden without any key being pressed, so look again a few times a second.

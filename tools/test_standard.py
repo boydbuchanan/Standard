@@ -82,32 +82,23 @@ def load_addon(saved=None):
 lua, g, fire = load_addon()
 std = g.Standard
 slash = g.SlashCmdList["STANDARD"]
-check("starts compact and changes nothing", std.GetMode() == "compact" and g.sets == 0)
+check("starts at 100% and changes nothing", std.GetSize() == 1 and g.sets == 0)
 
-slash("big")
-check("/std big enlarges the interface", near(g.scale, 0.64 * 1.5) and g.StandardDB.mode == "big")
-slash("big")
+slash("size 120")
+check("/std size enlarges the interface", near(g.scale, 0.64 * 1.2) and g.StandardDB.size == 1.2)
+slash("size 120")
 fire("UI_SCALE_CHANGED")
 fire("PLAYER_ENTERING_WORLD")
-check("repeating does not stack the size", near(g.scale, 0.64 * 1.5) and g.sets == 1)
-slash("compact")
-check("/std compact puts your own scale back", near(g.scale, 0.64))
-check("sizes start at 100% and 150%", (std.GetSize("compact"), std.GetSize("big")) == (1, 1.5))
-check("compact goes from 80% to 110%",
-      [std.SetSize("compact", v) for v in (0.7, 0.8, 1.1, 1.2)] == [False, True, True, False])
-check("and has its own size", near(g.scale, 0.64 * 1.1))
-check("big goes from 110% to 150%",
-      [std.SetSize("big", v) for v in (1.0, 1.1, 1.5, 1.6)] == [False, True, True, False])
-std.SetSize("compact", 1.0)
-check("a step of a tenth is kept exact", std.SetSize("compact", 1.0 - 0.1) and std.GetSize("compact") == 0.9)
-std.SetSize("compact", 1.0)
+check("repeating does not stack the size", near(g.scale, 0.64 * 1.2) and g.sets == 1)
+check("goes from 80% to 150%",
+      [std.SetSize(v) for v in (0.7, 0.8, 1.5, 1.6)] == [False, True, True, False])
+std.SetSize(1.0)
+check("a step of a tenth is kept exact", std.SetSize(1.0 - 0.1) and std.GetSize() == 0.9)
+std.SetSize(1.0)
+check("100% puts your own scale back", near(g.scale, 0.64))
 check("bars start as All", std.GetView() == "all")
-slash("large")
-check("Large is Big and Active", (std.GetMode(), std.GetView()) == ("big", "active"))
-slash("small")
-check("Small is Compact and All", (std.GetMode(), std.GetView()) == ("compact", "all"))
 slash("active")
-check("All and Active by themselves", std.GetView() == "active" and std.GetMode() == "compact")
+check("All and Active by themselves", std.GetView() == "active" and std.GetSize() == 1)
 slash("all")
 check("drawn as Pads to start with", std.GetKind() == "pads")
 check("Pads or Bars can be chosen, and nothing else",
@@ -115,40 +106,34 @@ check("Pads or Bars can be chosen, and nothing else",
 slash("pads")
 check("/std pads goes back", std.GetKind() == "pads")
 
-slash("big")
-slash("size 110")
-check("/std size changes how big Big is", near(g.scale, 0.64 * 1.1) and g.StandardDB.bigSize == 1.1)
+slash("size 110%")
 slash("size 9")
 slash("size abc")
-check("silly sizes rejected", near(g.scale, 0.64 * 1.1) and g.StandardDB.bigSize == 1.1)
+check("silly sizes rejected", near(g.scale, 0.64 * 1.1) and g.StandardDB.size == 1.1)
 
 g.scale = 0.9
 fire("UI_SCALE_CHANGED")
-check("if the game changes the scale, Big builds on the new one", near(g.scale, 0.9 * 1.1))
-slash("compact")
-check("and Compact returns to it", near(g.scale, 0.9))
+check("if the game changes the scale, the size builds on the new one", near(g.scale, 0.9 * 1.1))
+slash("size 100")
+check("and 100% returns to it", near(g.scale, 0.9))
 
 g.inCombat = True
-slash("big")
+slash("size 130")
 check("no resize during combat", near(g.scale, 0.9) and g.combatSets == 0)
 check("says it will wait", said(g, "after combat"))
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
-check("resizes when combat ends", near(g.scale, 0.9 * 1.1))
+check("resizes when combat ends", near(g.scale, 0.9 * 1.3))
 
-lua.execute('seen = "" Standard.Register(function(m) seen = seen .. m .. ";" end) Standard.Register(function() error("broken addon") end)')
-slash("compact")
-slash("compact")
-check("callback fires once per change", g.seen == "compact;")
-check("broken callback reported, not fatal", said(g, "broken addon") and near(g.scale, 0.9))
-check("bad mode rejected", std.SetMode("huge") is False and std.GetMode() == "compact")
-
-lua, g, fire = load_addon({"mode": "big", "bigSize": 1.25, "barScale": 1.3, "combatMode": "compact", "extra": 1})
+lua, g, fire = load_addon({"mode": "big", "bigSize": 1.2, "compactSize": 0.9, "sizes": 2, "view": "active",
+                           "barScale": 1.3, "combatMode": "compact", "extra": 1})
 db = g.StandardDB
-check("a size from before starts again at the new default", near(g.scale, 0.64 * 1.5) and db.bigSize == 1.5)
+check("Big's size carries over if Big was in use",
+      near(g.scale, 0.64 * 1.2) and db.size == 1.2 and db.mode is None and db.bigSize is None)
 check("drops old settings, keeps unknown ones", db.barScale is None and db.combatMode is None and db.extra == 1)
-lua, g, fire = load_addon({"mode": "big", "bigSize": 1.2, "sizes": 2, "view": "active"})
-check("sizes and view saved since are kept", near(g.scale, 0.64 * 1.2) and g.StandardDB.view == "active")
+check("and the view is kept", db.view == "active")
+lua, g, fire = load_addon({"mode": "compact", "bigSize": 1.5, "compactSize": 0.9, "sizes": 2})
+check("else Compact's", near(g.scale, 0.64 * 0.9) and g.StandardDB.size == 0.9)
 
 code = [line.split("--")[0] for line in source.splitlines()]
 for word in ("CreateAnimationGroup", "MainActionBar", "MultiBar", "PetActionBar", "StanceBar"):

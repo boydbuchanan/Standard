@@ -212,40 +212,63 @@ local function clearShoulders()
     return cleared
 end
 
--- Puts the item on its slot. False if it could not be done now.
-local function place(item)
-    local slot = actionSlot(item.slot)
-    local index = slot and ensureMacro(item)
-    if not index then
-        return false
+-- What the cursor holds, told apart: a spell by its ID, anything else by its number.
+local function carried()
+    local kind, a, _, spell = GetCursorInfo()
+    return kind and kind .. ":" .. tostring(spell or a)
+end
+
+-- Puts the item on a slot, and finds room for what was there. where: the slot's name. Gives what
+-- to say about it, or nothing if it could not be done now.
+local function putOn(item, slot, where)
+    if item.spell then
+        C_Spell.PickupSpell(item.spell)
+    else
+        local index = ensureMacro(item)
+        if not index then
+            return
+        end
+        if C_ActionBar.GetActionText(slot) == item.macro then
+            return item.title .. " is on " .. where .. "."
+        end
+        PickupMacro(index)
+    end
+    local held = carried()
+    PlaceAction(slot) -- what was there, if anything, is now on the cursor
+    local now = carried()
+    if now and now == held and not C_ActionBar.HasAction(slot) then
+        ClearCursor() -- it did not go on
+        return
     end
     local note = ""
-    if C_ActionBar.GetActionText(slot) ~= item.macro then
-        PickupMacro(index)
-        PlaceAction(slot) -- what was there, if anything, is now on the cursor
+    if now and now ~= held then
         local kind, id = GetCursorInfo()
-        if kind == "macro" and id == index then
-            ClearCursor() -- it did not go on
-            return false
-        elseif kind then
-            local shortcut = kind == "macro" and shortcutIn(id)
-            local free, where
-            if not shortcut then
-                free, where = freeSlot()
-            end
-            if shortcut then
-                note = " " .. shortcut.title .. " came off it, and is still on Start."
-            elseif free then
-                PlaceAction(free)
-                note = " What was there is now on " .. where .. "."
-            else
-                note = " What was there is off the bar; it is still in your spellbook or bags."
-            end
-            ClearCursor()
+        local shortcut = kind == "macro" and shortcutIn(id)
+        local free, other
+        if not shortcut then
+            free, other = freeSlot()
+        end
+        if shortcut then
+            note = " " .. shortcut.title .. " came off it, and is still on Start."
+        elseif free then
+            PlaceAction(free)
+            note = " What was there is now on " .. other .. "."
+        else
+            note = " What was there is off the bar; it is still in your spellbook or bags."
         end
     end
-    say(item.title .. " is on " .. item.where .. "." .. note)
-    return true
+    ClearCursor()
+    return item.title .. " is on " .. where .. "." .. note
+end
+
+-- Puts the item on its own starting slot. False if it could not be done now.
+local function place(item)
+    local slot = actionSlot(item.slot)
+    local done = slot and putOn(item, slot, item.where)
+    if done then
+        say(done)
+    end
+    return done and true or false
 end
 
 -- Bar 1's 9 and 10 target now, and what was on them would be hidden underneath: moved, once.
@@ -366,7 +389,122 @@ local function tooltipFor(button)
     GameTooltip:Show()
 end
 
--- One thing to drag. What it holds is button.item, set by dress.
+-- Putting one on a button: pick it, then press the button. No dragging, so a controller can.
+local binder
+local TRIGGERS = { PADLTRIGGER = "left", PADRTRIGGER = "right" }
+local MODIFIERS = { LSHIFT = true, RSHIFT = true, LALT = true, RALT = true, LCTRL = true, RCTRL = true }
+
+local function tell(text, good)
+    binder.note:SetText(text)
+    binder.note:SetTextColor(1, good and 0.82 or 0.3, good and 0 or 0.3)
+end
+
+-- A button went down. The action goes on when it comes up, so that both halves of the press are ours
+-- and neither reaches the bar.
+local function pressed(key)
+    if TRIGGERS[key] then
+        binder.held[TRIGGERS[key]] = true
+        return
+    end
+    if MODIFIERS[key] then
+        return
+    end
+    local left = binder.held.left or IsShiftKeyDown()
+    local right = binder.held.right or IsAltKeyDown()
+    local layer = 1 + (left and 1 or 0) + (right and 2 or 0)
+    if key == "ESCAPE" or (layer == 1 and (key == "PAD2" or key == "7")) then
+        binder.pending = { key = key }
+        return
+    end
+    local button, label = Standard.BindTarget(layer, key)
+    if button then
+        binder.pending = { key = key, slot = button.action, where = label }
+    elseif label then
+        tell(label)
+    end
+end
+
+local function released(key)
+    if TRIGGERS[key] then
+        binder.held[TRIGGERS[key]] = nil
+        return
+    end
+    local pending = binder.pending
+    if not pending or pending.key ~= key then
+        return
+    end
+    binder.pending = nil
+    binder:Hide()
+    if pending.slot and not InCombatLockdown() then
+        local done = putOn(binder.item, pending.slot, pending.where)
+        if done then
+            say(done)
+            UIErrorsFrame:AddMessage(done, 0.3, 1, 0.3) -- chat is small on a TV
+        else
+            say("It could not go on " .. pending.where .. ".")
+        end
+    end
+end
+
+local function buildBinder()
+    binder = CreateFrame("Frame", "StandardBindPrompt", UIParent)
+    binder:SetSize(330, 150)
+    binder:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
+    binder:SetFrameStrata("FULLSCREEN_DIALOG")
+    binder:EnableMouse(true)
+    local art = Standard.Window(binder, "Put it on a button", "INV_Banner_02")
+    local sheet = CreateFrame("Frame", nil, binder) -- over the window's own art
+    sheet:SetAllPoints()
+    sheet:SetFrameLevel(art:GetFrameLevel() + 5)
+    binder.icon = sheet:CreateTexture(nil, "ARTWORK")
+    binder.icon:SetSize(36, 36)
+    binder.icon:SetPoint("TOPLEFT", 20, -40)
+    binder.name = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    binder.name:SetPoint("LEFT", binder.icon, "RIGHT", 10, 0)
+    local how = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    how:SetPoint("TOP", 0, -84)
+    how:SetWidth(300)
+    how:SetText("Press the button to put it on.\nHold a trigger for the other bars. B cancels.")
+    binder.note = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    binder.note:SetPoint("BOTTOM", 0, 14)
+    binder.note:SetWidth(300)
+    binder.held = {}
+    -- While it is up, every press is its own.
+    binder:EnableKeyboard(true)
+    binder:EnableGamePadButton(true)
+    binder:SetPropagateKeyboardInput(false)
+    binder:SetScript("OnKeyDown", function(_, key) pressed(key) end)
+    binder:SetScript("OnKeyUp", function(_, key) released(key) end)
+    binder:SetScript("OnGamePadButtonDown", function(_, key) pressed(key) end)
+    binder:SetScript("OnGamePadButtonUp", function(_, key) released(key) end)
+    -- A mouse's side buttons are the shoulders, when the pointer is on this.
+    binder:SetScript("OnMouseDown", function(_, button) pressed(button:upper()) end)
+    binder:SetScript("OnMouseUp", function(_, button) released(button:upper()) end)
+    binder:Hide()
+end
+
+local function bind(item)
+    if InCombatLockdown() then
+        say("Leave combat first.")
+        return
+    end
+    if not Standard.BarsOn() then
+        say("Standard's bars are off, so there is nothing to put it on.")
+        return
+    end
+    if not binder then
+        buildBinder()
+    end
+    binder.item, binder.pending, binder.held = item, nil, {}
+    binder.icon:SetTexture(item.spell and C_Spell.GetSpellTexture(item.spell)
+        or item.texture or "Interface\\Icons\\" .. (item.icon or QUESTION))
+    binder.name:SetText(item.title)
+    tell("")
+    GameTooltip:Hide()
+    binder:Show()
+end
+
+-- One action: press it to put it on a button, or drag it. What it holds is button.item, set by dress.
 local function newSquare(sheet)
     local button = CreateFrame("Button", nil, sheet)
     Standard.GridSquare(button)
@@ -374,7 +512,7 @@ local function newSquare(sheet)
     glow:Hide()
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self) pickUp(self.item) end)
-    button:SetScript("OnClick", function(self) pickUp(self.item) end)
+    button:SetScript("OnClick", function(self) bind(self.item) end)
     button:SetScript("OnEnter", function(self)
         tooltipFor(self)
         glow:Show()
@@ -492,36 +630,21 @@ local function settings(sheet)
         end)
         return made
     end
-    -- A heading with a percentage stepper under it, for one of the two sizes.
-    local function stepper(mode, title, x, y)
-        local function resize(step)
-            Standard.SetSize(mode, Standard.GetSize(mode) + step) -- refused outside the range Core.lua allows
-        end
-        label(title, x, y)
-        button("-", x, y + 18, 28, function() resize(-SIZE_STEP) end)
-        local value = label("", x + 36, y + 24, "GameFontHighlight")
-        button("+", x + 82, y + 18, 28, function() resize(SIZE_STEP) end)
-        return function()
-            value:SetText(math.floor(Standard.GetSize(mode) * 100 + 0.5) .. "%")
-        end
-    end
-
     local RIGHT = 262
     -- Left: what is on screen. Right: how big it is.
-    label("Presets", 20, TOP)
-    button("Large", 20, TOP + 18, 90, function() Standard.SetPreset("large") end)
-    button("Small", 114, TOP + 18, 90, function() Standard.SetPreset("small") end)
-    label("Actions Layout", 20, TOP + 56)
-    local rows = button("Bars", 20, TOP + 74, 90, function() Standard.SetKind("bars") end)
-    local pads = button("Pads", 114, TOP + 74, 90, function() Standard.SetKind("pads") end)
-    label("Actions Shown", 20, TOP + 112)
-    local all = button("All", 20, TOP + 130, 90, function() Standard.SetView("all") end)
-    local active = button("Active", 114, TOP + 130, 90, function() Standard.SetView("active") end)
+    label("Actions Layout", 20, TOP)
+    local rows = button("Bars", 20, TOP + 18, 90, function() Standard.SetKind("bars") end)
+    local pads = button("Pads", 114, TOP + 18, 90, function() Standard.SetKind("pads") end)
+    label("Actions Shown", 20, TOP + 56)
+    local all = button("All", 20, TOP + 74, 90, function() Standard.SetView("all") end)
+    local active = button("Active", 114, TOP + 74, 90, function() Standard.SetView("active") end)
     label("Interface size", RIGHT, TOP)
-    local compact = button("Compact", RIGHT, TOP + 18, 96, function() Standard.SetMode("compact") end)
-    local big = button("Big", RIGHT + 100, TOP + 18, 96, function() Standard.SetMode("big") end)
-    local compactValue = stepper("compact", "Compact size", RIGHT, TOP + 56)
-    local bigValue = stepper("big", "Big size", RIGHT, TOP + 112)
+    local function resize(step)
+        Standard.SetSize(Standard.GetSize() + step) -- refused outside the range Core.lua allows
+    end
+    button("-", RIGHT, TOP + 18, 28, function() resize(-SIZE_STEP) end)
+    local size = label("", RIGHT + 36, TOP + 24, "GameFontHighlight")
+    button("+", RIGHT + 82, TOP + 18, 28, function() resize(SIZE_STEP) end)
 
     local bars = CreateFrame("CheckButton", nil, sheet, "UICheckButtonTemplate")
     bars:SetPoint("TOPLEFT", sheet, "TOPLEFT", 16, -(TOP + 168))
@@ -537,19 +660,16 @@ local function settings(sheet)
     button("Our screen layout", 316, TOP + 228, 140, function() Standard.commands.layout() end)
 
     -- The one chosen of each pair is greyed, and the controller's glow can still go onto it.
-    for _, choice in ipairs({ compact, big, rows, pads, all, active }) do
+    for _, choice in ipairs({ rows, pads, all, active }) do
         choice.standardChoice = true
     end
 
     function refresh()
-        compact:SetEnabled(Standard.IsBig())
-        big:SetEnabled(not Standard.IsBig())
         rows:SetEnabled(Standard.GetKind() ~= "bars")
         pads:SetEnabled(Standard.GetKind() ~= "pads")
         all:SetEnabled(Standard.GetView() ~= "all")
         active:SetEnabled(Standard.GetView() ~= "active")
-        compactValue()
-        bigValue()
+        size:SetText(math.floor(Standard.GetSize() * 100 + 0.5) .. "%")
         bars:SetChecked(StandardDB.bars ~= false)
     end
     sheet:SetScript("OnShow", refresh)
@@ -586,6 +706,7 @@ local function buildWindow()
     -- Held by the corner the tabs are on, so they stay put as the width changes from tab to tab.
     window:SetPoint("TOPRIGHT", UIParent, "CENTER", 250, 290)
     window:EnableMouse(true)
+    window:SetClampedToScreen(true) -- at the bigger sizes the widest tab only just fits
     Standard.Window(window, "Standard", "INV_Banner_02")
     local close = CreateFrame("Button", nil, window)
     Standard.CloseButton(close, window)
@@ -616,7 +737,7 @@ local function buildWindow()
         elseif t > ours then
             about.build(sheet)
         else
-            Standard.Hint(sheet, window, "Drag an icon onto any action bar slot.")
+            Standard.Hint(sheet, window, "Press A on one to put it on a button.")
         end
         local tab = CreateFrame("Button", "StandardActionsTab" .. t, window)
         tab:SetFrameLevel(window:GetFrameLevel() + 3)
@@ -645,6 +766,11 @@ local function buildWindow()
     window.turn = turn
     window:Hide()
     window:HookScript("OnShow", refresh)
+    window:HookScript("OnHide", function()
+        if binder then
+            binder:Hide()
+        end
+    end)
     Standard.OneAtATime(window, function() window:Hide() end)
     tinsert(UISpecialFrames, "StandardActionsWindow") -- Escape closes it
 end
@@ -752,6 +878,9 @@ for event in pairs(BAGS_CHANGED) do
 end
 frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
+        if binder then
+            binder:Hide() -- it must not hold the buttons in a fight
+        end
         if window then
             window:Hide()
         end

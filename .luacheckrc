@@ -17008,6 +17008,7 @@ read_globals = {
     "UnitTreatAsPlayerForDisplay",
     "UnitTrialBankedLevels",
     "UnitTrialXP",
+    "UnitUsesAmmo",
     "UnitUsingVehicle",
     "UnitVehicleSeatCount",
     "UnitVehicleSeatInfo",

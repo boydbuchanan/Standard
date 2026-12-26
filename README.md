@@ -1,0 +1,133 @@
+<p align="center">
+  <img src="media/logo.png" alt="Standard logo: a banner bearing a directional pad" width="200">
+</p>
+
+<h1 align="center">Standard</h1>
+
+<p align="center">
+  One setup for controller and keyboard in World of Warcraft Forever.
+</p>
+
+<p align="center">
+  <a href="https://github.com/boydbuchanan/Standard/releases/latest"><img src="https://img.shields.io/github/v/release/boydbuchanan/Standard?label=release" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/WoW%20Forever-1.60.1-b8860b" alt="World of Warcraft Forever 1.60.1">
+</p>
+
+<p align="center">
+  <a href="https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip"><b>Download</b></a> ·
+  <a href="https://github.com/boydbuchanan/Standard/releases">Releases</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="https://github.com/boydbuchanan/Standard/issues">Report an issue</a>
+</p>
+
+---
+
+Standard gives a controller and a keyboard with mouse the same layout, so you can switch between them, or share the game with someone who prefers the other, without learning two sets of controls. It keeps the game's own look, and there is nothing to set up.
+
+## Features
+
+### Action bars
+
+- Four bars of the same buttons: nothing held, left trigger (Shift), right trigger (Alt), or both.
+- Shown as rows of square buttons, or drawn like a controller.
+- Show all four bars, or only the one in use.
+- One size setting for the whole interface, 80% to 150%.
+
+### Menus and windows
+
+- Start opens a grid of the game's menus. Triggers with Start and Select open the common ones directly.
+- One menu for food, drink, potions, bandages and buffs, with the best of each picked for you.
+- Class and pet menus on the trigger and shoulder buttons.
+- The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs.
+- Warlock grimoires you still need are marked at the vendor.
+- Put any of Standard's actions on a button without dragging: pick it, then press the button.
+- Free bag spaces, and your arrows or bullets, are counted on the Bags button.
+
+### Standard Bags
+
+Included, and can be turned off on its own to use another bag addon.
+
+- The game's bag window, with tabs for Recovery, Buffs and Reagents.
+- Equipped bags, quivers and profession bags shown separately.
+- A delete button that offers your cheapest junk, stack and reagent, to make room.
+- Hold a trigger to jump to the buttons above the bags.
+
+## Installation
+
+### Windows
+
+1. Download [Standard.zip](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip) from the [latest release](https://github.com/boydbuchanan/Standard/releases/latest).
+2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have a `Standard` and a `StandardBags` folder there.
+3. Restart the game.
+
+### Steam Machine, Steam Deck and Linux
+
+In Desktop Mode, open a terminal (Konsole) and run:
+
+```bash
+curl -LO https://github.com/boydbuchanan/Standard/releases/latest/download/steam-install.sh
+bash steam-install.sh
+```
+
+The script searches your home folder and mounted drives for the game, asks which one if it finds several, and installs both addons. Run it again to update.
+
+| To                             | Run                                             |
+|--------------------------------|-------------------------------------------------|
+| Say where the game is          | `bash steam-install.sh "/path/to/_forever_"`    |
+| Install from a zip you have    | `bash steam-install.sh Standard.zip`            |
+
+If the controller acts like a mouse and keyboard, set the game's controller layout in Steam to a gamepad layout.
+
+## Before you install
+
+On first login Standard sets its own key bindings, controller settings and screen layout.
+
+- It turns on the interact key, target of target, Auto Attack/Auto Shot and Attack on Assist, and keeps them on.
+- `/std keys undo` puts your old keys and controller settings back.
+- Your own Edit Mode layouts are kept. Pick one in Edit Mode to go back to it.
+- Standard is made to run with the game's own controller interface turned off.
+- The game does not let keys change during combat, so in a fight the D-pad is always your action bar.
+
+## Controls
+
+| Controller     | Keyboard  | Mouse   | Does                                       |
+|----------------|-----------|---------|--------------------------------------------|
+| D-pad          | 1 to 4    |         | Abilities: left, up, right, down           |
+| X              | 5         |         | Interact or attack                         |
+| Y              | 6         |         | Inspect                                    |
+| B              | 7, Esc    |         | Cancel                                     |
+| A              | 8, Space  |         | Jump                                       |
+| Left shoulder  | 9         | Back    | Target a friend                            |
+| Right shoulder | 0         | Forward | Target an enemy                            |
+| Left trigger   | Shift     |         | Second action bar                          |
+| Right trigger  | Alt       |         | Third action bar                           |
+| Both triggers  | Shift+Alt |         | Fourth action bar                          |
+
+With a trigger held, the shoulders are class actions.
+
+| Held          | Select ( - )      | Start ( = ) |
+|---------------|-------------------|-------------|
+| Nothing       | Bags              | Menu grid   |
+| Left trigger  | Map and quest log | Consumables |
+| Right trigger | Professions       | Spellbook   |
+| Both triggers | Talents           | Character   |
+
+## Commands
+
+| Command          | Does                                                       |
+|------------------|------------------------------------------------------------|
+| `/std`           | Shows your current settings and the commands               |
+| `/std actions`   | Opens the Standard window (also on the minimap button)     |
+| `/std size 110`  | Sets the interface size, from 80 to 150                    |
+| `/std layout`    | Puts Standard's screen layout back as it was               |
+| `/std keys undo` | Restores your old keys and controller settings             |
+| `/std bars off`  | Turns Standard's bar changes off (`on` brings them back)   |
+
+## Releasing
+
+Pushing a version tag (for example `v0.45`) builds the release: `Standard.zip` and `steam-install.sh`. The tests are in `tools/`.
+
+---
+
+<sub>World of Warcraft is a trademark of Blizzard Entertainment. Standard is a fan-made addon and is not affiliated with or endorsed by Blizzard Entertainment.</sub>

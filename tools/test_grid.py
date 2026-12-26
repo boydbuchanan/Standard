@@ -48,6 +48,10 @@ function CreateFrame(kind, name, parent, template)
     function f:SetNormalAtlas(a) self.normal = a end
     function f:SetFrameLevel(l) self.level = l end
     function f:CreateMaskTexture() return widget() end
+    function f:EnableKeyboard(v) self.keyboard = v end
+    function f:SetClampedToScreen() end
+    function f:EnableGamePadButton(v) self.pad = v end
+    function f:SetPropagateKeyboardInput(v) self.propagate = v end
     function f:HookScript(n, fn)
         local first = self.hooks[n]
         self.hooks[n] = first and function(...) first(...) fn(...) end or fn
@@ -120,21 +124,15 @@ function hooksecurefunc(a, b, c)
     local first = target[name]
     target[name] = function(...) first(...) fn(...) end
 end
-mode, big, asked = "compact", 1.5, {}
-function Standard.IsBig() return mode == "big" end
-function Standard.SetMode(m) mode = m end
-small, view, kind = 1, "all", "pads"
+asked = {}
+size, view, kind = 1, "all", "pads"
 function Standard.GetKind() return kind end
 function Standard.SetKind(k) kind = k end
-function Standard.GetSize(m) if m == "compact" then return small end return big end
-function Standard.SetSize(m, v)
-    v = math.floor(v * 10 + 0.5) / 10
-    if m == "compact" and v >= 0.8 and v <= 1.1 then small = v elseif m == "big" and v >= 1.1 and v <= 1.5 then big = v end
-end
+function Standard.GetSize() return size end
+function Standard.SetSize(v) size = v end
 function Standard.GetView() return view end
 Standard.commands.layout = function() asked[#asked + 1] = "layout" end
 function Standard.SetView(v) view = v end
-function Standard.SetPreset(p) if p == "large" then mode, view = "big", "active" else mode, view = "compact", "all" end end
 Standard.commands.bars = function(a) asked[#asked + 1] = "bars " .. a StandardDB.bars = a == "on" end
 Standard.commands.keys = function(a) asked[#asked + 1] = "keys " .. a end
 C_Texture = { GetAtlasInfo = function() return { width = 55, height = 60 } end }
@@ -152,6 +150,20 @@ Standard.playButtons = {
 }
 GameTooltip = { SetOwner = nothing, SetHyperlink = nothing, SetSpellByID = nothing, SetPetAction = nothing,
                 SetText = nothing, Show = nothing, Hide = nothing, lines = {} }
+shift, alt = false, false
+function IsShiftKeyDown() return shift end
+function IsAltKeyDown() return alt end
+UIErrorsFrame = { AddMessage = function(self, text) self.last = text end }
+-- As Bars.lua has it: bar 2 is the left trigger's, and A on its own is Jump.
+function Standard.BarsOn() return true end
+function Standard.BindTarget(layer, key)
+    if key == "PAD1" and layer == 1 then return nil, "A is Jump. Pick another." end
+    local n = ({ PADDUP = 2, ["2"] = 2, PAD1 = 8 })[key]
+    if not n then return end
+    local bar = ({ "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton",
+        "MultiBarRightButton" })[layer]
+    return _G[bar .. n], ({ "", "LT + ", "RT + ", "LT + RT + " })[layer] .. ({ [2] = "D-pad up", [8] = "A" })[n]
+end
 function GameTooltip:AddLine(text) self.lines[#self.lines + 1] = text end
 class = "NONE" -- a class with nothing of its own, for what everyone gets
 function UnitClass() return "name", class end
@@ -1161,8 +1173,66 @@ drag("Jump")
 drag("Bags")
 check("the same macro is used again", len(g.macros) == count)
 lua.execute("cursor = nil macros = {}")
-rows[titles.index("Consumables")].scripts.OnClick(rows[titles.index("Consumables")])
-check("a deleted macro is made again", g.macros[g.cursor[2]].body == "/click StandardFoodButton")
+check("a deleted macro is made again", drag("Consumables") == "/click StandardFoodButton")
+
+# Putting one on a button without dragging: press it, then press the button.
+lua.execute("cursor = nil saved = {} for k, v in pairs(bar) do saved[k] = v end "
+            "bar[MultiBarBottomLeftButton2.action] = nil")
+food = rows[titles.index("Food")]
+food.scripts.OnClick(food)
+prompt = g.named["StandardBindPrompt"]
+check("a press on a square asks which button, and picks nothing up", prompt.shown is True and g.cursor is None)
+check("while it asks, the presses are its own",
+      prompt.keyboard is True and prompt.pad is True and prompt.propagate is False)
+
+
+def down(key):
+    prompt.scripts.OnGamePadButtonDown(prompt, key)
+
+
+def up(key):
+    prompt.scripts.OnGamePadButtonUp(prompt, key)
+
+
+def noted():
+    return [t.value for f in g.frames.values() for t in f.strings.values() if t.value and "Pick another" in t.value]
+
+
+down("PAD1")
+up("PAD1")
+check("a button that is taken says so and waits for another", prompt.shown is True and len(noted()) == 1)
+down("PADLTRIGGER")
+down("PADDUP")
+check("nothing happens until the button is let go",
+      prompt.shown is True and g.bar[g.MultiBarBottomLeftButton2.action] is None)
+up("PADDUP")
+up("PADLTRIGGER")
+check("LT and D-pad up puts it on the left trigger's bar",
+      prompt.shown is False and on_bar(g, "MultiBarBottomLeftButton2").startswith("#showtooltip"))
+check("and says so on screen", "LT + D-pad up" in g.UIErrorsFrame.last and g.cursor is None)
+food.scripts.OnClick(food)
+down("PAD2")
+up("PAD2")
+check("B cancels", prompt.shown is False and g.cursor is None)
+lua.execute("shift = true")
+stances = rows[titles.index("Stances")]
+stances.scripts.OnClick(stances)
+prompt.scripts.OnKeyDown(prompt, "2")
+prompt.scripts.OnKeyUp(prompt, "2")
+lua.execute("shift = false")
+check("the keyboard does the same, and what was there is moved, not lost",
+      on_bar(g, "MultiBarBottomLeftButton2") == "/click StandardStanceButton"
+      and "What was there is now on" in g.UIErrorsFrame.last and g.cursor is None)
+food.scripts.OnClick(food)
+event(g, "PLAYER_REGEN_DISABLED")
+check("a fight shuts it, so the buttons are yours", prompt.shown is False)
+g.Standard.commands.actions()
+food.scripts.OnClick(food)
+g.Standard.commands.actions()
+window.Fire(window, "OnHide")
+check("as does shutting the window", prompt.shown is False)
+g.Standard.commands.actions()
+lua.execute("bar, macros, cursor = saved, {}, nil") # leave the bars as they were
 sheets = [f for f in g.frames.values()
           if f.parent and g.rawequal(f.parent, window) and f.template is None and not f.scripts["OnClick"]]
 check("four tabs, settings showing first", [sheet.shown for sheet in sheets] == [True, False, False, False])
@@ -1230,35 +1300,24 @@ def press(label):
     buttons[label].scripts.OnClick(buttons[label])
 
 
-press("Big")
-check("Big and Compact", g.mode == "big" and buttons["Big"].enabled is False and buttons["Compact"].enabled is True)
 press("-")
 press("-")
 press("+")
-check("the Big size goes up and down a tenth at a time", abs(g.big - 1.4) < 1e-9)
-steps = [f for f in g.frames.values() if f.template == "UIPanelButtonTemplate" and f.label == "-"]
+check("the size goes up and down a tenth at a time", abs(g.size - 0.9) < 1e-9)
 
 
 def shown_text():
     return [t.value for f in g.frames.values() for t in f.strings.values() if t.value and t.value.endswith("%")]
 
 
-steps[0].scripts.OnClick(steps[0])
-check("Compact has its own, and both read as percentages",
-      abs(g.small - 0.9) < 1e-9 and sorted(shown_text()) == ["140%", "90%"])
+check("and reads as one percentage", shown_text() == ["90%"])
 press("Active")
 check("the chosen of a pair is greyed but still one the glow can reach",
-      all(buttons[name].standardChoice for name in ("All", "Active", "Bars", "Pads", "Compact", "Big")))
+      all(buttons[name].standardChoice for name in ("All", "Active", "Bars", "Pads")))
 check("All and Active", g.view == "active" and buttons["Active"].enabled is False and buttons["All"].enabled is True)
 check("drawn as Pads to start with", buttons["Pads"].enabled is False and buttons["Bars"].enabled is True)
 press("Bars")
 check("and as Bars when chosen", g.kind == "bars" and buttons["Bars"].enabled is False)
-press("Small")
-check("Small sets All and Compact", (g.view, g.mode) == ("all", "compact"))
-press("Large")
-check("Large sets Active and Big", (g.view, g.mode) == ("active", "big"))
-press("Compact")
-check("and back", g.mode == "compact")
 box = [f for f in g.frames.values() if f.template == "UICheckButtonTemplate"][0]
 check("the bars box is ticked", box.checked is True)
 box.checked = False
