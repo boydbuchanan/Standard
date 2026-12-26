@@ -1124,10 +1124,14 @@ end
 -- Setup ---------------------------------------------------------------------
 
 -- The settings marked keep are looked at each time and set if they are off, since a new computer or
--- the server's copy of your settings can undo them. Not once your own have been put back.
+-- the server's copy of your settings can undo them. Not once your own have been put back, nor while
+-- Standard has stood aside for the game's controller interface, which has settings of its own.
 local function keepSettings()
+    if not barsOn() or InCombatLockdown() then
+        return
+    end
     local owner = bindingOwner()
-    if not db or InCombatLockdown() or db.bars == false or (db.keysOff and db.keysOff[owner]) then
+    if db.keysOff and db.keysOff[owner] then
         return
     end
     local backup = db.keyBackup and db.keyBackup[owner]

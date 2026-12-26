@@ -517,6 +517,11 @@ fire("PLAYER_ENTERING_WORLD")
 check("and are put back on if something turns them off; the rest is left as you have it",
       (g.cvars.showTargetOfTarget, g.cvars.softTargetInteract, g.cvars.GamePadCursorAutoEnable) == ("1", "3", "1"))
 g.cvars.GamePadCursorAutoEnable = "0"
+lua.execute('style, cvars.softTargetInteract = 1, "1"')  # the game's controller interface comes on
+fire("PLAYER_ENTERING_WORLD")
+check("with the game's controller interface on, its settings are left alone", g.cvars.softTargetInteract == "1")
+lua.execute('style, cvars.softTargetInteract = 0, "3"')
+fire("PLAYER_ENTERING_WORLD")
 
 # What is drawn.
 check("nothing held outlines bar 1", outlined(g) == bar("ActionButton"))
