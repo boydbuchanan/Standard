@@ -2,3 +2,4 @@
 tools/luacheck/
 __pycache__/
 RoadEditor/maps/
+dist/

@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Standard Bags
-## Notes: The game's bag window with tabs, your equipped bags, quivers and profession bags apart, and a button that deletes your cheapest junk.
-## Version: 0.4
+## Notes: The game's bag window with tabs, your equipped bags, quivers and profession bags apart, and a button that offers your cheapest junk, stack and reagent to delete.
+## Version: 0.5
 ## Category: Interface
 ## Dependencies: Standard
 ## SavedVariables: StandardBagsDB
