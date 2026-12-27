@@ -57,7 +57,7 @@ local GRID = {
     pitchX = 76, -- from one square to the next, across
     pitchY = 76, -- and down: the same, so a grid menu's cross is as tall as it is wide
     side = 30,   -- left and right of the squares
-    top = 66,    -- above them: the title bar, the corner picture and the heading
+    top = 50,    -- above them: the title bar and the corner picture
     name = 16,   -- the line under a square
     line = 12,   -- each line of the hint at the bottom
     bottom = 18, -- around the hint
@@ -150,10 +150,10 @@ function Standard.GridSquare(button, size)
     button.name:SetWordWrap(false) -- a long name is cut short, never run into the next one
 end
 
--- column and row count from 0, from the top left of window. x and y move it in and down from there.
-function Standard.GridPlace(button, window, column, row, x, y)
-    button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX + (x or 0),
-        -(GRID.top + row * GRID.pitchY + (y or 0)))
+-- column and row count from 0, from the top left of window.
+function Standard.GridPlace(button, window, column, row)
+    button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX,
+        -(GRID.top + row * GRID.pitchY))
 end
 
 -- The sunken border of the game's text boxes, behind whatever belongs together. Returns a frame to
@@ -187,10 +187,14 @@ function Standard.InputBorder(parent)
     return frame
 end
 
--- The line under the title bar, clear of the corner picture. It belongs to sheet.
-function Standard.Heading(sheet, window, text)
-    local line = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    line:SetPoint("TOP", window, "TOP", 8, -38)
+-- A title that belongs to one page of a window: it is where the window's own title is, and shows with
+-- the page. (A grid menu turns its pages in a fight, when the title itself cannot be rewritten.)
+function Standard.PageTitle(sheet, window, text)
+    local over = CreateFrame("Frame", nil, sheet)
+    over:SetAllPoints()
+    over:SetFrameLevel(window:GetFrameLevel() + 600) -- over the title bar, as the close button is
+    local line = over:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    line:SetPoint("TOP", window.TitleContainer, "TOP", 0, -5)
     line:SetText(text)
     return line
 end

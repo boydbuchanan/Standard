@@ -27,10 +27,13 @@ local Standard = _G.Standard
 
 local COLUMNS = 3
 local CORNER = 40      -- a corner square, smaller than the four on the cross
-local MARGIN, DROP = 12, 22 -- the squares are this much further in and down, for the cross round them
-local ARM = 42         -- half the width of the cross's arms: an icon and its name
+local NAME = 14        -- the line a square's name takes under it: the two are centred together
+local TOP = 40         -- where the cross starts, under the title bar
+local MARGIN = 12      -- room for its arms and their arrows, on each side
+local ARM = 42         -- half the width of an arm
 local REACH = 32       -- how far an arm goes on past the icon at its end
-local AT = 24          -- and how far past that icon its arrow is
+local AT = 22          -- and how far past that icon its arrow is
+local OUT = 4          -- the corner squares stand this much further out, clear of the cross
 local ARROW = "Interface\\AddOns\\Standard\\Media\\arrow" -- points up (tools/make_icons.py)
 local GOLD, DARK, PALE = { 0.73, 0.46, 0.09 }, { 0.16, 0.12, 0.05 }, { 0.95, 0.83, 0.55 }
 -- Squares are numbered 1-9 in reading order, 5 being the middle. A list leaves the middle empty:
@@ -171,11 +174,11 @@ local TAB = [[
 
 -- The cross -----------------------------------------------------------------
 
--- The middle of the middle icon, from the menu's top left. The cross and its arrows are measured from
--- it, so they are the same distance from the icons on every side.
+-- The middle of the cross, from the menu's top left. The middle icon and its name are centred on it,
+-- and every other square is measured from it.
 local function centre()
     local g = Standard.GRID
-    return g.side + MARGIN + g.pitchX + g.cell / 2, g.top + DROP + g.pitchY + g.cell / 2
+    return g.side + MARGIN + g.pitchX + g.cell / 2, TOP + g.pitchY + g.cell / 2 + REACH
 end
 
 -- How far the icons at the ends of the cross reach from that middle, across and down.
@@ -212,7 +215,7 @@ local function drawArrows(sheet)
     local list = {}
     for square = 1, 9 do
         local dx, dy = (square - 1) % COLUMNS - 1, 1 - math.floor((square - 1) / COLUMNS)
-        if square ~= 5 then
+        if square ~= 5 then -- the corner ones in line with the others
             local picture = sheet:CreateTexture(nil, "ARTWORK")
             picture:SetTexture(ARROW)
             picture:SetSize(14, 14)
@@ -302,7 +305,7 @@ function Standard.CreateGrid(menu)
     grid:SetPoint("CENTER", UIParent, "CENTER", 0, -40)
     grid:EnableMouse(true)
     grid:Hide()
-    Standard.Window(grid, menu.title, menu.icon)
+    local art = Standard.Window(grid, "", menu.icon) -- each page brings its own title
     drawPlate(grid)
 
     local prompts = { { "dpad", word = "Use that square" } }
@@ -377,7 +380,9 @@ function Standard.CreateGrid(menu)
         sheet:SetAllPoints()
         sheet:SetFrameLevel(grid:GetFrameLevel() + 5)
         SecureHandlerSetFrameRef(grid, "page" .. p, sheet)
-        headings[p] = Standard.Heading(sheet, grid, title)
+        Standard.PageTitle(sheet, art, title)
+        headings[p] = sheet:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall") -- if it has nothing
+        headings[p]:SetPoint("TOP", grid, "TOP", 8, -27)
         local arrows = drawArrows(sheet)
         if #titles > 1 then
             local tab = CreateFrame("Button", name .. "Tab" .. p, grid, "SecureHandlerClickTemplate")
@@ -394,10 +399,14 @@ function Standard.CreateGrid(menu)
             local cell = secureButton(name .. "Cell" .. n, sheet)
             cell.arrow = arrows[i] -- every square but the middle
             local size = i % 2 == 1 and i ~= 5 and CORNER or nil
-            local inset = size and (Standard.GRID.cell - size) / 2 or 0
             Standard.GridSquare(cell, size)
-            Standard.GridPlace(cell, grid, (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS),
-                MARGIN + inset, DROP + inset)
+            -- Placed by the middle of its icon and name together.
+            local cx, cy = centre()
+            local dx, dy = (i - 1) % COLUMNS - 1, math.floor((i - 1) / COLUMNS) - 1
+            local out = size and OUT or 0
+            size = size or Standard.GRID.cell
+            cell:SetPoint("TOPLEFT", grid, "TOPLEFT", cx + dx * (Standard.GRID.pitchX + out) - size / 2,
+                -(cy + dy * (Standard.GRID.pitchY + out) - (size + NAME) / 2))
             cell.count = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             cell.count:SetPoint("BOTTOMRIGHT", -3, 3)
             cell.key = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -476,7 +485,7 @@ function Standard.CreateGrid(menu)
 
     -- Pictures and numbers only, so this is allowed in combat.
     local function paint(fighting)
-        for p, title in ipairs(titles) do
+        for p in ipairs(titles) do
             local any = false
             for i = 1, 9 do
                 local cell = cells[(p - 1) * 9 + i]
@@ -505,7 +514,7 @@ function Standard.CreateGrid(menu)
             if p == 1 and menu.needsPet and not UnitExists("pet") then
                 any = false
             end
-            headings[p]:SetText(any and title or (title .. ": " .. empties[p]))
+            headings[p]:SetText(any and "" or (empties[p]:gsub("^%l", string.upper)))
         end
     end
 

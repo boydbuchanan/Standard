@@ -69,6 +69,7 @@ function CreateFrame(kind, name, parent, template)
     function f:Fire(n) if self.hooks[n] then self.hooks[n](self) end end
     if template == "PortraitFrameFlatBaseTemplate" then
         function f:SetTitle(t) self.title = t end
+        f.TitleContainer = {}
         function f:SetPortraitToAsset(t) self.portrait = t end
         function f:SetBorder(layout) self.border = layout end
         f.SetPortraitTextureSizeAndOffset, f.SetTitleOffsets = nothing, nothing
@@ -495,7 +496,14 @@ def new_uses(action):
 
 
 def headings():
+    """The note under each page's title: what it has none of."""
     return [menu.refs[f"page{p}"].strings[1].value for p in range(1, 4)]
+
+
+def page_titles():
+    """The title each page puts in the window's title bar."""
+    return [f.strings[1].value for p in range(1, 4) for f in g.frames.values()
+            if g.rawequal(f.parent, menu.refs[f"page{p}"]) and len(f.strings) == 1]
 
 
 def selected():
@@ -512,7 +520,7 @@ def holding(*ids):
 check("three tabs: Best, Recovery and Buffs",
       all(g.named[f"StandardFoodButtonTab{p}"] for p in range(1, 4))
       and g.named["StandardFoodButtonTab4"] is None and selected() == [1, 2, 3]
-      and headings() == ["Best", "Recovery", "Buffs"])
+      and headings() == ["", "", ""] and page_titles() == ["Best", "Recovery", "Buffs"])
 check("Best: food up, water down, health left, mana right", page(1) == {2: 2, 4: 14, 6: 15, 8: 3})
 check("Recovery: a row of food, a row of water, best in the middle column", page(2) == {2: 2, 1: 6, 3: 1, 8: 3})
 check("Buffs: potions on top, scrolls below, and rum nowhere", page(3) == {2: 16, 8: 17})
@@ -545,6 +553,12 @@ check("the corner arrows are in line with the others, both ways",
 check("and every arm is as long as the others",
       place(2)[0] - place(4)[0] == place(4)[1] - place(2)[1] == place(6)[0] - place(2)[0]
       == place(8)[1] - place(4)[1])
+def top(i):
+    return -g.named[f"StandardFoodButtonCell{i}"].point[5]
+
+
+check("an icon and its name are centred together: as far from the arrow above as from the one below",
+      top(2) - place(2)[1] == place(8)[1] - (top(8) + 48 + 14))
 check("bright where that way does something, faint where it does not",
       [arrow(i) for i in (2, 4, 6, 8)] == [1, 1, 1, 1] and [arrow(i) for i in (1, 3, 7, 9)] == [0.25] * 4)
 check("every square has its name", cells[2].name.value == "Food" and cells[4].name.value == "Health"
@@ -717,7 +731,7 @@ holding(1)
 check("and food is itself again", cells[2].icon.grey is False and cells[2].icon.alpha == 1)
 holding()
 check("each page says when it has nothing", headings() ==
-      ["Best: nothing in your bags", "Recovery: no food, water or bandages", "Buffs: none in your bags"])
+      ["Nothing in your bags", "No food, water or bandages", "None in your bags"])
 check("closes itself when a fight starts", menu.driver == "fight" and menu.attributes["_onstate-fight"] is not None
       and menu.template == "SecureHandlerStateTemplate")
 lua.execute("counts = {}")
@@ -858,6 +872,11 @@ def title(g, start):
     return [s.value for f in g.frames.values() for s in f.strings.values() if s.value and s.value.startswith(start)]
 
 
+def note(g, opener):
+    """What a menu's first page says it has none of."""
+    return g.named[f"{opener}Menu"].refs["page1"].strings[1].value
+
+
 def on_bar(g, button):
     action = g.bar[g[button].action]
     if action is None:
@@ -982,8 +1001,7 @@ check("no second macro is made", len(names) == len(set(names)))
 # No pet out at login.
 lua, g = world("WARLOCK")
 login(g)
-check("says when there is no pet", title(g, "Pet skills") == ["Pet skills: no pet out"]
-      and title(g, "Pet orders") == ["Pet orders: no pet out"])
+check("says when there is no pet", note(g, "StandardPetButton") == note(g, "StandardOrdersButton") == "No pet out")
 g.inCombat = True
 lua.execute("voidwalker()")
 event(g, "UNIT_PET", "player")
@@ -1105,7 +1123,7 @@ check("each element's menu has its totems",
       squares(g, "StandardEarthButton") == {2: "Stoneskin Totem", 6: "Earthbind Totem"}
       and squares(g, "StandardFireButton") == {2: "Searing Totem"}
       and squares(g, "StandardWaterButton") == {2: "Healing Stream Totem"}
-      and title(g, "Air totems") == ["Air totems: none learned"])
+      and note(g, "StandardAirButton") == "None learned")
 check("named without the Totem", g.named["StandardEarthButtonCell2"].name.value == "Stoneskin")
 check("a totem by direction", acts(g, "StandardEarthButton", "RIGHT") == ["spell Earthbind Totem"]
       and acts(g, "StandardFireButton", "UP") == ["spell Searing Totem"])
@@ -1166,7 +1184,7 @@ check("the window lists every button of ours", window.shown is True and titles =
 def place_of(name):
     """(column, row) of a square in the window, from where it was put."""
     point = rows[titles.index(name)].point
-    return ((point[4] - 30) / 76, (-point[5] - 66) / 76)
+    return ((point[4] - 30) / 76, (-point[5] - 50) / 76)
 
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
@@ -1450,7 +1468,7 @@ def columns(cells):
                                                             "StandardStartButton") for i in cells})
 check("the window and every menu share one spacing",
       xs == [30 + 100 * c for c in range(6)] and columns((2, 4, 5, 6, 8)) == [42, 142, 242])
-check("the corner squares are set in, being smaller", columns((1, 3, 7, 9)) == [46, 246])
+check("the corner squares are smaller, and stand out further to clear the cross", columns((1, 3, 7, 9)) == [42, 250])
 
 # A paladin's Class tab: a row for each menu, the window as wide as the longest.
 lua, g = world("PALADIN")
@@ -1459,11 +1477,13 @@ login(g)
 g.Standard.commands.actions()
 window = g.named["StandardActionsWindow"]
 shown = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]
-at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 66) / 76) for f in shown}
+at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 50) / 76) for f in shown}
 check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == (0, 0) and at["Command"] == (3, 0)
       and at["Res Auras"] == (0, 1) and at["Buffs"] == (0, 2) and at["Protection"] == (2, 2)
       and at["Auras"] == (0, 4) and at["Retribution"] == (1, 4))
 g.named["StandardActionsTab4"].scripts.OnClick(g.named["StandardActionsTab4"])
+art = [f for f in g.frames.values() if f.template == "PortraitFrameFlatBaseTemplate" and g.rawequal(f.parent, window)]
+check("the tab in use names the window", art[0].title == "Class")
 narrow = window.width
 lua.execute('for _, id in ipairs({ 980, 702, 8017, 324 }) do learnt[C_Spell.GetSpellName(id)] = id end')
 g.Standard.commands.actions()

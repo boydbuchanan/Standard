@@ -716,13 +716,13 @@ local function buildWindow()
     window:SetPoint("TOPRIGHT", UIParent, "CENTER", 250, 290)
     window:EnableMouse(true)
     window:SetClampedToScreen(true) -- at the bigger sizes the widest tab only just fits
-    Standard.Window(window, "Standard", "INV_Banner_02")
+    local art = Standard.Window(window, "Standard", "INV_Banner_02")
     local close = CreateFrame("Button", nil, window)
     Standard.CloseButton(close, window)
     window.CloseButton = close -- the Cancel icon presses it (Focus.lua)
     close:SetScript("OnClick", function() window:Hide() end)
 
-    local sheets, sizes, showing = {}, {}, 1
+    local sheets, sizes, titles, showing = {}, {}, {}, 1
     window.Tabs = {} -- with numTabs and selectedTab, as the game's windows have: the shoulders turn them
     local function turn(n)
         showing, window.selectedTab = n, n
@@ -730,6 +730,7 @@ local function buildWindow()
             sheet:SetShown(i == n)
         end
         window:SetSize(unpack(sizes[n]))
+        art:SetTitle(titles[n]) -- the tab in use names the window, as in the bags
     end
     local ours = Standard.ClassRows()[1] and #TABS or #TABS - 1
     local count = ours + #added
@@ -740,7 +741,7 @@ local function buildWindow()
         sheet:SetAllPoints()
         sheet:SetFrameLevel(window:GetFrameLevel() + 5)
         sheets[t] = sheet
-        Standard.Heading(sheet, window, about.title)
+        titles[t] = about.title
         if t == 1 then
             settings(sheet)
         elseif t > ours then
