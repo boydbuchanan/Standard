@@ -53,7 +53,7 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 
 ### Standard Bags
 
-Included, and can be turned off on its own to use another bag addon.
+Included. To use another bag addon, turn Standard Bags off in the game's AddOns list.
 
 - The game's bag window, with tabs for Recovery, Buffs and Reagents.
 - Equipped bags, quivers and profession bags shown separately.

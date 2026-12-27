@@ -768,7 +768,8 @@ local function buildWindow()
                 columns = columnsFor(rows[t])
                 lines = math.max(lines, layout(sheets[t], rows[t], columns))
             end
-            sizes[t] = { Standard.GridSize(columns, lines, 1) }
+            local width, height = Standard.GridSize(columns, lines, 1)
+            sizes[t] = { width, math.max(height, Standard.TabsHeight(count)) }
         end
         turn(showing)
     end

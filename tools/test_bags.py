@@ -254,7 +254,7 @@ lua, g = load()
 check("one bag window is asked for", g.cvars.combinedBags is True)
 lua.execute("open()")
 check("four tabs, known to the controller", len(g.tabsSet.list) == 4 and g.tabsSet.selected() == 1)
-check("and Standard's window gets a Bags tab", g.addedTab.title == "Bags")
+check("with no tab of its own in Standard's window: the AddOns list turns it on and off", g.addedTab is None)
 check("the locked slots are put away", not g.seen(0, 17) and not g.seen(0, 20))
 check("the green + moves to the money line", g.ContainerFrameCombinedBags.AddSlotsButton.points[1][1] == "LEFT")
 # The quiver's six slots are a row of their own at the bottom, its name over it.
@@ -375,20 +375,6 @@ check("nothing to offer: it says so", "Nothing to offer" in list(g.printed.value
 
 lua.execute("tab(2) ContainerFrameCombinedBags:Hide()")
 check("closing goes back to the Bags tab", g.tabsSet.selected() == 1)
-
-# Turned off from Standard's window.
-lua.execute("""
-open()
-sheet = frame()
-addedTab.build(sheet)
-for _, f in ipairs(made) do if f.scripts.OnClick and f.checked ~= nil then tick = f end end
-tick.checked = false
-tick.scripts.OnClick(tick)
-""")
-check("off: every slot is the game's again", g.seen(0, 17) and g.seen(0, 1))
-lua.execute("ContainerFrameCombinedBags:Hide() open()")
-check("off: the window is left alone", g.ContainerFrameCombinedBags.points[1][4] == -10
-      and g.BagItemSearchBox.width == 330 and len(g.button(0, 1).points) == 0)
 
 # The reagent slot: the game keeps that bag in a window of its own, so we make its slots.
 lua, g = load()

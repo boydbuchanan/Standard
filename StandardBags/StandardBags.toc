@@ -4,7 +4,6 @@
 ## Version: 0.5
 ## Category: Interface
 ## Dependencies: Standard
-## SavedVariables: StandardBagsDB
 ## DefaultState: enabled
 
 Bags.lua

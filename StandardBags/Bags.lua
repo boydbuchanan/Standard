@@ -32,7 +32,6 @@ local TABS = {
     { title = "Reagents", icon = "INV_Misc_Herb_07", reagents = true },
 }
 
-local db
 local showing = 1
 local tabs, marks, headings, slots = {}, {}, {}, {}
 local page, empty, junkButton, confirm, holder
@@ -43,17 +42,13 @@ local function say(text)
     print("|cff33ccffStandard Bags|r " .. text)
 end
 
-local function on()
-    return db ~= nil and db.on ~= false
-end
-
 -- The game's own controller interface lays out and works this window itself.
 local function gamepadUI()
     return _G.InputUtil ~= nil and _G.InputUtil.IsGamepadUIEnabled() == true
 end
 
 local function ours()
-    return on() and not gamepadUI()
+    return not gamepadUI()
 end
 
 local function reagentBag()
@@ -193,7 +188,7 @@ local function moveAdd()
 end
 
 local function arrange()
-    if not on() or not bags:IsShown() or (InCombatLockdown() and bags:IsProtected()) then
+    if not bags:IsShown() or (InCombatLockdown() and bags:IsProtected()) then
         return
     end
     if gamepadUI() then
@@ -664,9 +659,7 @@ local function build()
     for _, method in ipairs({ "UpdateAddSlots", "LayoutAddSlots" }) do
         if bags[method] then
             hooksecurefunc(bags, method, function()
-                if not on() then
-                    return
-                elseif gamepadUI() then
+                if gamepadUI() then
                     tidy()
                 else
                     moveAdd()
@@ -702,41 +695,6 @@ local function build()
     page:SetShown(ours())
 end
 
--- Turned off, the window is the game's again the next time it opens.
-local function setOn(value)
-    db.on = value and true or false
-    page:SetShown(ours())
-    if db.on then
-        SetCVar("combinedBags", "1")
-        arrange()
-    else
-        turn(1)
-        for _, button in bags:EnumerateValidItems() do
-            button:Show()
-        end
-    end
-end
-
--- Our tab in Standard's window.
-Standard.AddTab({
-    title = "Bags",
-    icon = "INV_Misc_Bag_08",
-    lines = 2,
-    build = function(sheet)
-        local check = CreateFrame("CheckButton", nil, sheet, "UICheckButtonTemplate")
-        check:SetPoint("TOPLEFT", sheet, "TOPLEFT", 16, -(Standard.GRID.top + 4))
-        check:SetScript("OnClick", function(self) setOn(self:GetChecked()) end)
-        local label = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        label:SetPoint("LEFT", check, "RIGHT", 4, 0)
-        label:SetText("Use Standard's bag window")
-        local function refresh()
-            check:SetChecked(on())
-        end
-        sheet:SetScript("OnShow", refresh)
-        refresh()
-    end,
-})
-
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "ADDON_LOADED", "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED",
     "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN",
@@ -746,14 +704,12 @@ end
 events:SetScript("OnEvent", function(_, event, name)
     if event == "ADDON_LOADED" then
         if name == ADDON then
-            StandardBagsDB = StandardBagsDB or {}
-            db = StandardBagsDB
             build()
         end
-    elseif not db then
+    elseif not page then
         return
     elseif event == "PLAYER_ENTERING_WORLD" then
-        if on() and not GetCVarBool("combinedBags") then
+        if not GetCVarBool("combinedBags") then
             SetCVar("combinedBags", "1") -- one window for all the bags, which is what we arrange
         end
     elseif not bags:IsShown() or not ours() then

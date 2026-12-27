@@ -287,12 +287,24 @@ local function tabArt(tab, layer, atlas)
     return texture
 end
 
+local TABS_FROM = 36 -- the first side tab, below the top of its window
+
+local function tabSize()
+    local art = C_Texture.GetAtlasInfo("common-sidetab")
+    return art and art.width or 55, art and art.height - 5 or 55
+end
+
+-- How tall a window has to be for this many tabs down its side.
+function Standard.TabsHeight(count)
+    local _, height = tabSize()
+    return TABS_FROM + count * height + 8
+end
+
 -- Dresses button as the index-th tab down the right side of window.
 function Standard.SideTab(button, window, index, icon, label)
-    local art = C_Texture.GetAtlasInfo("common-sidetab")
-    local width, height = art and art.width or 55, art and art.height - 5 or 55
+    local width, height = tabSize()
     button:SetSize(width, height)
-    button:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, -36 - (index - 1) * height)
+    button:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, -TABS_FROM - (index - 1) * height)
     tabArt(button, "BACKGROUND", "common-sidetab")
     local picture = button:CreateTexture(nil, "ARTWORK")
     picture:SetTexture(ICONS .. icon)

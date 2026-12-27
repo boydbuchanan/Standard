@@ -1484,6 +1484,7 @@ check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == 
 g.named["StandardActionsTab4"].scripts.OnClick(g.named["StandardActionsTab4"])
 art = [f for f in g.frames.values() if f.template == "PortraitFrameFlatBaseTemplate" and g.rawequal(f.parent, window)]
 check("the tab in use names the window", art[0].title == "Class")
+check("and every tab's window is tall enough for the tabs down its side", window.height >= 36 + 4 * 55 + 8)
 narrow = window.width
 lua.execute('for _, id in ipairs({ 980, 702, 8017, 324 }) do learnt[C_Spell.GetSpellName(id)] = id end')
 g.Standard.commands.actions()
