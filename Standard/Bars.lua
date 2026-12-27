@@ -61,13 +61,14 @@ local INSPECT_CLICK = click("StandardInspectButton")
 -- two triggers}. The game's own controller pictures, matching the controller that is plugged in.
 local XBOX = { "gamepad-xbox1-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
     "buttonx", "buttony", "buttonb", "buttona", "trigger-lb", "trigger-rb", "view", "menu",
-    "trigger-lt", "trigger-rt" } }
+    "trigger-lt", "trigger-rt", "dpadall" } }
 local ICONS = {
     Shapes = { "gamepad-ps-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
         "buttonsquare", "buttontriangle", "buttoncircle", "buttoncrox", "triggerl1", "triggerr1", "touchpad", "menu",
-        "triggerl2", "triggerr2" } },
+        "triggerl2", "triggerr2", "dpadall" } },
     Reverse = { "gamepad-switch-128x-%s-normal", { "dpad-left", "dpad-up", "dpad-right", "dpad-down",
-        "face-y", "face-x", "face-a", "face-b", "shoulder-l", "shoulder-r", "minus", "plus", "zl", "zr" } },
+        "face-y", "face-x", "face-a", "face-b", "shoulder-l", "shoulder-r", "minus", "plus", "zl", "zr",
+        "dpad-all" } },
 }
 local MOUSE_ICONS = { BUTTON1 = "left", BUTTON2 = "right", BUTTON4 = "back", BUTTON5 = "forward" }
 local MEDIA = "Interface\\AddOns\\Standard\\Media\\mouse-"
@@ -229,7 +230,8 @@ local function controllerIcons()
     return ICONS[state and state.labelStyle] or XBOX
 end
 
--- The controller's picture for a button: 1-4 the D-pad, 5-8 the faces, 9 and 10 the shoulders.
+-- The controller's picture for a button: 1-4 the D-pad, 5-8 the faces, 9 and 10 the shoulders, 11 and 12
+-- Select and Start, 13 and 14 the triggers, 15 the whole D-pad.
 function Standard.PadIcon(n)
     local icons = controllerIcons()
     return icons[1]:format(icons[2][n])

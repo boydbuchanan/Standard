@@ -1,4 +1,7 @@
--- Standard: a 3 by 3 pick menu worked with the D-pad, and the menus that use it.
+-- Standard: a 3 by 3 pick menu worked with the D-pad, and the menus that use it. It is drawn as the
+-- D-pad: a cross behind the middle and the four squares one press reaches, with an arrow on each arm,
+-- and smaller squares in the corners, each with the two directions that reach it. A bar under the menu
+-- says what the buttons do.
 --   * The button that opened a menu, pressed again, uses the middle square, or just closes it.
 --   * A direction uses the square that way, as you let go: D-pad, arrows or 1-4. For a corner,
 --     hold two directions and let go. A trigger still held changes nothing.
@@ -22,7 +25,10 @@
 
 local Standard = _G.Standard
 
-local COLUMNS, ROWS, HINT_LINES = 3, 3, 3
+local COLUMNS, ROWS = 3, 3
+local CORNER = 40      -- a corner square, smaller than the four on the cross
+local MARGIN = 10      -- room for the cross's arms and their arrows, on each side
+local GOLD, DARK = { 0.73, 0.46, 0.09 }, { 0.16, 0.12, 0.05 }
 -- Squares are numbered 1-9 in reading order, 5 being the middle. A list leaves the middle empty:
 local AROUND = { 2, 6, 8, 4, 1, 3, 9, 7 }
 -- Keys while a menu is open. 1-4 are the keyboard's D-pad; 7 and B are Cancel; the mouse's back and
@@ -40,9 +46,6 @@ local NEXT = { "PADRSHOULDER", "0", "BUTTON5" }
 -- The trigger that opened the menu may still be held.
 local HELD = { "", "SHIFT-", "CTRL-", "ALT-", "ALT-CTRL-", "CTRL-SHIFT-", "ALT-SHIFT-" }
 local PLAIN = { "" }
--- The D-pad button pictured on a square, for the four that one press reaches (numbers for
--- Standard.PadIcon: 1 left, 2 up, 3 right, 4 down).
-local REACH = { [2] = 2, [4] = 1, [6] = 3, [8] = 4 }
 -- A middle square with nothing of its own: it only closes, so pressing twice does nothing.
 local CANCELS = { icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up", label = "Cancel" }
 
@@ -162,6 +165,84 @@ local TAB = [[
     grid:RunAttribute("turn")
 ]]
 
+-- The cross -----------------------------------------------------------------
+
+-- Where a square's row and column start, from the menu's top left.
+local function cellAt(column, row)
+    local g = Standard.GRID
+    return g.side + MARGIN + column * g.pitchX, g.top + row * g.pitchY
+end
+
+-- The D-pad's shape behind the squares: two arms, edged in gold.
+local function drawPlate(grid)
+    local g = Standard.GRID
+    local plate = CreateFrame("Frame", nil, grid)
+    plate:SetAllPoints()
+    plate:SetFrameLevel(grid:GetFrameLevel() + 4) -- over the window's art, under the squares
+    local across, middleDown = cellAt(1, 1)
+    local left, top = cellAt(0, 0)
+    local right, bottom = cellAt(2, 2)
+    local under = g.cell + g.name
+    local arms = { -- left, top, right, bottom
+        { across - 14, top - 14, across + g.cell + 14, bottom + under + 14 },
+        { left - 28, middleDown - 6, right + g.cell + 28, middleDown + under + 4 },
+    }
+    -- Both edges first, then both fills, so that no edge runs across where the arms meet.
+    for layer, look in ipairs({ { GOLD, 2 }, { DARK, 0 } }) do
+        for _, arm in ipairs(arms) do
+            local colour, out = look[1], look[2]
+            local piece = plate:CreateTexture(nil, "BACKGROUND", nil, layer)
+            piece:SetColorTexture(colour[1], colour[2], colour[3], 1)
+            piece:SetPoint("TOPLEFT", plate, "TOPLEFT", arm[1] - out, -(arm[2] - out))
+            piece:SetPoint("BOTTOMRIGHT", plate, "TOPLEFT", arm[3] + out, -(arm[4] + out))
+        end
+    end
+end
+
+-- An arrowhead of thin lines with its tip at x, y from the menu's top left, pointing dx (1 right) and
+-- dy (1 up). Both at once makes the corner of a square: the two directions held together.
+local function arrow(sheet, dx, dy, x, y)
+    local lines = {}
+    for i = 0, 7 do
+        local line = sheet:CreateTexture(nil, "ARTWORK")
+        line:SetColorTexture(1, 0.78, 0.2, 1)
+        if dx ~= 0 and dy ~= 0 then
+            line:SetSize(9 - i, 1)
+            line:SetPoint("CENTER", sheet, "TOPLEFT", x - dx * (9 - i) / 2, -y - dy * (i + 0.5))
+        elseif dx == 0 then
+            line:SetSize(2 + 2 * i, 1)
+            line:SetPoint("CENTER", sheet, "TOPLEFT", x, -y - dy * (i + 0.5))
+        else
+            line:SetSize(1, 2 + 2 * i)
+            line:SetPoint("CENTER", sheet, "TOPLEFT", x - dx * (i + 0.5), -y)
+        end
+        lines[#lines + 1] = line
+    end
+    return lines
+end
+
+-- A page's arrows, by the square each points to.
+local function drawArrows(sheet)
+    local half = Standard.GRID.cell / 2
+    local inset = (Standard.GRID.cell - CORNER) / 2
+    local across, middleDown = cellAt(1, 1)
+    local left, top = cellAt(0, 0)
+    local right, bottom = cellAt(2, 2)
+    local far = right + Standard.GRID.cell
+    local list = {
+        [2] = arrow(sheet, 0, 1, across + half, top - 11),
+        [8] = arrow(sheet, 0, -1, across + half, bottom + Standard.GRID.cell + Standard.GRID.name + 11),
+        [4] = arrow(sheet, -1, 0, left - 25, middleDown + half),
+        [6] = arrow(sheet, 1, 0, far + 25, middleDown + half),
+    }
+    -- Beside the corner squares, on their outer side.
+    local west, east = left + inset - 10, far - inset + 10
+    local high, low = top + inset, bottom + inset + CORNER
+    list[1], list[3] = arrow(sheet, -1, 1, west, high), arrow(sheet, 1, 1, east, high)
+    list[7], list[9] = arrow(sheet, -1, -1, west, low), arrow(sheet, 1, -1, east, low)
+    return list
+end
+
 -- The menu ------------------------------------------------------------------
 
 local function secureButton(name, parent)
@@ -220,7 +301,7 @@ end
 --   collect  returns the pages: pages[p][1..9] = { type = "item" | "spell" | "pet" | "macro", value,
 --            icon, id, label, command, calm }. No type is a square that only shows. label is written
 --            under the square; calm is greyed out and does nothing in a fight.
---   again    a binding the opening keys (againKeys) get while the menu is open; hint says so
+--   again    a binding the opening keys (againKeys) get while the menu is open: the Game Menu
 --   fights         true if it opens in combat
 --   needsPet       true if the first page is no use without a pet
 --   plainTurns     true if pages turn only with no trigger held, for a menu opened by trigger and
@@ -233,17 +314,28 @@ function Standard.CreateGrid(menu)
     local empties = menu.empties or { menu.empty }
     local grid = CreateFrame("Frame", name .. "Menu", UIParent, "SecureHandlerStateTemplate")
     grid:SetFrameStrata("DIALOG")
-    grid:SetSize(Standard.GridSize(COLUMNS, ROWS, HINT_LINES))
+    local width, height = Standard.GridSize(COLUMNS, ROWS, 0)
+    grid:SetSize(width + 2 * MARGIN, height + 8)
     grid:SetPoint("CENTER", UIParent, "CENTER", 0, -60)
     grid:EnableMouse(true)
     grid:Hide()
-    local window = Standard.Window(grid, menu.title, menu.icon)
-    local shut = menu.hint
-        or menu.middle and "Same button: the middle    B / Esc: close"
-        or "Same button, B or Esc: close"
-    local more = #titles > 1 and (menu.plainTurns and "Trigger off: shoulders, Q / E: tabs\n"
-        or "Shoulders, 9 / 0, Q / E: tabs\n") or ""
-    Standard.Hint(window, window, "Direction: use that square\n" .. more .. shut)
+    Standard.Window(grid, menu.title, menu.icon)
+    drawPlate(grid)
+
+    local prompts = { { "dpad", word = "Use that square" } }
+    if #titles > 1 then
+        prompts[#prompts + 1] = { "lb", "rb", word = menu.plainTurns and "Page (trigger up)" or "Page" }
+    end
+    if menu.again then
+        prompts[#prompts + 1] = { "start", word = "Game menu" }
+    elseif menu.middle then
+        prompts[#prompts + 1] = { word = "Same button: the middle" }
+    end
+    prompts[#prompts + 1] = { "b", word = "Close" }
+    local bar = Standard.PromptBar(grid)
+    bar:SetPoint("TOP", grid, "BOTTOM", 0, -4)
+    bar:Set(prompts, 380)
+    grid.bar = bar
 
     local binds = {}
     local function bind(keys, target, mods)
@@ -303,6 +395,7 @@ function Standard.CreateGrid(menu)
         sheet:SetFrameLevel(grid:GetFrameLevel() + 5)
         SecureHandlerSetFrameRef(grid, "page" .. p, sheet)
         headings[p] = Standard.Heading(sheet, grid, title)
+        local arrows = drawArrows(sheet)
         if #titles > 1 then
             local tab = CreateFrame("Button", name .. "Tab" .. p, grid, "SecureHandlerClickTemplate")
             tab:SetFrameLevel(grid:GetFrameLevel() + 3)
@@ -316,17 +409,17 @@ function Standard.CreateGrid(menu)
         for i = 1, 9 do
             local n = (p - 1) * 9 + i
             local cell = secureButton(name .. "Cell" .. n, sheet)
-            Standard.GridSquare(cell)
-            Standard.GridPlace(cell, grid, (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS))
+            cell.arrow = arrows[i] -- every square but the middle
+            local size = i % 2 == 1 and i ~= 5 and CORNER or nil
+            local inset = size and (Standard.GRID.cell - size) / 2 or 0
+            Standard.GridSquare(cell, size)
+            Standard.GridPlace(cell, grid, (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS),
+                MARGIN + inset, inset)
             cell.count = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             cell.count:SetPoint("BOTTOMRIGHT", -3, 3)
             cell.key = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             cell.key:SetPoint("TOPRIGHT", -3, -4)
             cell.key:SetTextColor(1, 0.82, 0)
-            if REACH[i] then
-                cell.pad = Standard.DPadPicture(cell, 30)
-                cell.pad:SetPoint("TOPLEFT", cell, "TOPLEFT", -5, 5)
-            end
             cell:SetScript("OnEnter", function(self)
                 local entry = self.entry
                 if entry then
@@ -421,11 +514,9 @@ function Standard.CreateGrid(menu)
                 cell.name:SetText(icon and label or "")
                 cell.key:SetText(entry and entry.command and Standard.WindowKey(entry.command) or "")
                 cell.count:SetText(count and count > 1 and tostring(count) or "")
-                if REACH[i] then
-                    local used = icon ~= nil and entry.type ~= nil
-                    cell.pad:SetAtlas(Standard.PadIcon(REACH[i]))
-                    cell.pad:SetShown(used)
-                    cell.pad.back:SetShown(used)
+                -- An arrow is bright where that way does something.
+                for _, line in ipairs(cell.arrow or {}) do
+                    line:SetAlpha(icon ~= nil and entry.type ~= nil and 1 or 0.25)
                 end
             end
             if p == 1 and menu.needsPet and not UnitExists("pet") then
@@ -437,6 +528,7 @@ function Standard.CreateGrid(menu)
 
     local function refresh(fighting)
         if not InCombatLockdown() then
+            bar:Set(prompts, 380) -- the pictures follow whichever controller is in use
             local pages = menu.collect()
             for n, cell in ipairs(cells) do
                 local entry = pages[math.floor((n - 1) / 9) + 1][(n - 1) % 9 + 1]
@@ -968,7 +1060,7 @@ end
 local START = { name = "StandardStartButton", title = "Menus", titles = { "Menus", "Social, group and shop" },
     empties = { "none", "none" }, collect = menuPages, fights = true, closesOnFight = true,
     tabs = { "INV_Misc_Book_09", "INV_Misc_Coin_01" }, again = "TOGGLEGAMEMENU",
-    againKeys = { "=", "PADFORWARD" }, hint = "Start or =: Game Menu    B / Esc: close",
+    againKeys = { "=", "PADFORWARD" },
     macro = "Menus", icon = "INV_Misc_Gear_01", where = "Start  (=)", group = "menus" }
 -- The name is what Bars.lua and Bindings.xml open.
 local CONSUMABLES = { name = "StandardFoodButton", title = "Consumables",

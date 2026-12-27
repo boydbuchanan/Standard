@@ -130,9 +130,11 @@ function Standard.DPadPicture(frame, size)
     return picture
 end
 
--- Dresses button as a square: button.icon is its picture and button.name the line under it.
-function Standard.GridSquare(button)
-    button:SetSize(GRID.cell, GRID.cell)
+-- Dresses button as a square: button.icon is its picture and button.name the line under it. size: for
+-- one smaller than the rest.
+function Standard.GridSquare(button, size)
+    size = size or GRID.cell
+    button:SetSize(size, size)
     local slot = button:CreateTexture(nil, "BACKGROUND")
     slot:SetAllPoints()
     slot:SetAtlas("bags-item-slot64")
@@ -140,7 +142,7 @@ function Standard.GridSquare(button)
     button.icon:SetAllPoints()
     local edge = button:CreateTexture(nil, "OVERLAY")
     edge:SetTexture("Interface\\Buttons\\UI-Quickslot2")
-    edge:SetSize(GRID.cell * 1.7, GRID.cell * 1.7)
+    edge:SetSize(size * 1.7, size * 1.7)
     edge:SetPoint("CENTER")
     button.name = button:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     button.name:SetPoint("TOP", button, "BOTTOM", 0, -3)
@@ -148,10 +150,10 @@ function Standard.GridSquare(button)
     button.name:SetWordWrap(false) -- a long name is cut short, never run into the next one
 end
 
--- column and row count from 0, from the top left of window.
-function Standard.GridPlace(button, window, column, row)
-    button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX,
-        -(GRID.top + row * GRID.pitchY))
+-- column and row count from 0, from the top left of window. x and y move it in and down from there.
+function Standard.GridPlace(button, window, column, row, x, y)
+    button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX + (x or 0),
+        -(GRID.top + row * GRID.pitchY + (y or 0)))
 end
 
 -- The sunken border of the game's text boxes, behind whatever belongs together. Returns a frame to
@@ -191,6 +193,70 @@ function Standard.Heading(sheet, window, text)
     line:SetPoint("TOP", window, "TOP", 8, -38)
     line:SetText(text)
     return line
+end
+
+-- The bar that says what the buttons do, drawn as the game's controller interface draws its own: the
+-- same two pictures behind, then each button's picture and a gold word.
+local BAR = { pad = 10, gap = 15, icon = 24, row = 30 }
+-- Each button's number for Standard.PadIcon.
+local PAD = { x = 5, y = 6, b = 7, a = 8, lb = 9, rb = 10, start = 12, lt = 13, rt = 14, dpad = 15 }
+
+function Standard.PromptBar(parent, name)
+    local bar = CreateFrame("Frame", name, parent)
+    for _, art in ipairs({ { "BACKGROUND", "gamepad-footer-slot-bg" },
+        { "BORDER", "gamepad-footer-slot-frameneutral" } }) do
+        local texture = bar:CreateTexture(nil, art[1])
+        texture:SetAllPoints()
+        texture:SetAtlas(art[2])
+    end
+    local parts = {}
+
+    -- prompts: a list such as { "lt", "lb", word = "Next window" }; off = true greys the word, for
+    -- what cannot be done just now. limit: rather than grow wider than this, start another row.
+    function bar:Set(prompts, limit)
+        self.prompts = prompts
+        local x, y, widest = BAR.pad, BAR.pad, 0
+        for i = 1, math.max(#prompts, #parts) do
+            local prompt = prompts[i]
+            local part = parts[i]
+            if not part then
+                part = { icons = {}, word = self:CreateFontString(nil, "OVERLAY", "GameFontNormal") }
+                parts[i] = part
+            end
+            local count = prompt and #prompt or 0
+            local pictures = count * (BAR.icon + 2)
+            part.word:SetShown(prompt ~= nil)
+            local width = 0
+            if prompt then
+                part.word:SetFontObject(prompt.off and "GameFontDisable" or "GameFontNormal")
+                part.word:SetText(prompt.word)
+                width = pictures + (count > 0 and 4 or 0) + part.word:GetStringWidth()
+                if limit and x > BAR.pad and x + width + BAR.pad > limit then
+                    x, y = BAR.pad, y + BAR.row
+                end
+                part.word:ClearAllPoints()
+                part.word:SetPoint("LEFT", self, "TOPLEFT", x + pictures + (count > 0 and 4 or 0),
+                    -(y + BAR.icon / 2))
+            end
+            for n = 1, math.max(count, #part.icons) do
+                local icon = part.icons[n] or self:CreateTexture(nil, "ARTWORK")
+                part.icons[n] = icon
+                icon:SetShown(n <= count)
+                if n <= count then
+                    icon:SetSize(BAR.icon, BAR.icon)
+                    icon:SetAtlas(Standard.PadIcon(PAD[prompt[n]]))
+                    icon:ClearAllPoints()
+                    icon:SetPoint("TOPLEFT", self, "TOPLEFT", x + (n - 1) * (BAR.icon + 2), -y)
+                end
+            end
+            if prompt then
+                widest = math.max(widest, x + width + BAR.pad)
+                x = x + width + BAR.gap
+            end
+        end
+        self:SetSize(math.max(1, widest), y + BAR.icon + BAR.pad)
+    end
+    return bar
 end
 
 function Standard.Hint(sheet, window, text)

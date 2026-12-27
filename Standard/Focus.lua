@@ -11,9 +11,9 @@
 --     it is back where it was.
 --   * With two windows open the D-pad stays in the one it is in: left and right cross over only from its
 --     edge, up and down never do. A trigger and a shoulder go straight to the next window.
---   * A strip under the window says what A, X, Y and B do to what is lit.
---   * On a spell or a macro, Y puts it on a button. At a trainer, A on a skill goes to Train, and X
---     trains from anywhere. At a vendor the glow starts on selling the junk.
+--   * A bar under the window, like the game's own, says what A, X, Y and B do to what is lit.
+--   * On a spell or a macro, Y puts it on a button. At a trainer, A on a skill goes to Train, and on
+--     the chosen skill X trains it. At a vendor the glow starts on selling the junk.
 --   * A tip or tutorial that comes up on its own leaves the D-pad alone; B closes it.
 --   * With nothing open, the keys are the action bar's again.
 --
@@ -45,8 +45,6 @@ local TURNS = { -- the same keys that turn the pages of a grid menu
 }
 local SELECT_KEYS = { "PAD1", "8" }
 local X_KEYS, Y_KEYS = { "PAD3", "5" }, { "PAD4", "6" }
--- The controller's picture for each, by the number Standard.PadIcon takes.
-local GLYPH = { a = 8, b = 7, x = 5, y = 6, lb = 9, rb = 10, lt = 13, rt = 14 }
 local CANCEL_KEYS = { "PAD2", "7" }
 local ACTIONS = { "StandardBagsJunkButton", "BagItemAutoSortButton" } -- what a trigger goes to
 local HELD = { "SHIFT-", "ALT-", "ALT-SHIFT-" } -- how the keys come through with a trigger down
@@ -98,7 +96,7 @@ local shopping = false                  -- a vendor was up at the last look
 local menus = {}                        -- every drop-down and submenu that is up, the newest last
 local newMenu                           -- one that has just opened, for the glow to go into
 local act                               -- the secure button X presses Train with
-local hints                             -- the strip that says what the keys do
+local hints                             -- the bar that says what the buttons do
 local lastSquare                        -- the bag square last lit: where to go back to after a list
 local resume                            -- what was lit as a trigger went down
 local swapKeys = keyOwner()             -- owns the keys with a trigger held, while it has the glow
@@ -791,6 +789,15 @@ local function trainButton()
     return usable(button) and button:IsVisible() and button or nil
 end
 
+-- Train, where X would press it: only on the skill it teaches, which the game marks. On any other it
+-- would spend money on something that is not lit.
+local function trainsAt(button)
+    local train = trainButton()
+    if train and inTrainer(button) and button.selectedTex and button.selectedTex:IsShown() then
+        return train
+    end
+end
+
 -- What A does to what is lit, in a word, or nothing.
 local function wordFor(button)
     if slots[button] then
@@ -831,6 +838,10 @@ local function wordFor(button)
         return "Sell junk"
     elseif name == "ClassTrainerTrainButton" then
         return "Train"
+    elseif name == "StandardBagsJunkButton" then
+        return "Clean up"
+    elseif name == "BagItemAutoSortButton" then
+        return "Sort bags"
     end
     local row, spell = spellOf(button)
     if row then
@@ -842,62 +853,78 @@ local function wordFor(button)
     return "Select"
 end
 
-local function glyph(name)
-    return "|A:" .. Standard.PadIcon(GLYPH[name]) .. ":18:18|a "
-end
-
+-- What the bar says while button is lit.
 local function hintFor(button)
-    local parts = {}
-    local function add(keys, word)
+    local prompts = {}
+    local function add(word, ...)
         if word then
-            parts[#parts + 1] = keys .. word
+            prompts[#prompts + 1] = { word = word, ... }
         end
     end
-    add(glyph("a"), wordFor(button))
+    add(wordFor(button), "a")
     if bagGoods(button) and not slots[button] then
-        add(glyph("x"), GetCursorInfo() and "Put down" or "Move")
-        add(glyph("y"), "More")
+        add(GetCursorInfo() and "Put down" or "Move", "x")
+        add("More", "y")
     elseif editing and slots[button] then
-        add(glyph("x"), "Clear")
+        add("Clear", "x")
     else
         local row, spell = spellOf(button)
         if (row and not spell.isPassive) or macroOf(button) then
-            add(glyph("y"), "Put on a button")
+            add("Put on a button", "y")
         end
     end
-    if trainButton() and inTrainer(button) and button ~= trainButton() then
-        add(glyph("x"), "Train")
+    local train = trainsAt(button)
+    if train then
+        add("Train", "x")
+        prompts[#prompts].off = not train:IsEnabled()
     end
     if turning then
-        add(glyph("lb") .. glyph("rb"), "Tabs")
+        add("Tabs", "lb", "rb")
     end
     if #order > 1 then
-        add(glyph("lt") .. glyph("lb"), "Next window")
+        add("Next window", "lt", "lb")
     end
     for _, name in ipairs(ACTIONS) do
         if bagGoods(button) and _G[name] and _G[name]:IsVisible() then
-            add(glyph("lt"), name == "StandardBagsJunkButton" and "Junk and sort" or "Sort")
+            add(name == "StandardBagsJunkButton" and "Clean up and sort" or "Sort", "lt")
             break
         end
     end
-    add(glyph("b"), editing and "Done" or "Close")
-    return table.concat(parts, "    ")
+    add(editing and "Done" or "Close", "b")
+    return prompts
 end
 
--- The strip: under frame, or over it where there is no room under.
-local function showHints(text, frame)
+local function hideHints()
+    if hints then
+        hints:Hide()
+    end
+end
+
+-- A grid menu or the button chooser has taken the buttons: what a window's bar says is then untrue.
+local function takenOver()
+    if up(_G.StandardBindPrompt) then
+        return true
+    end
+    for _, menu in ipairs(Standard.menus or {}) do
+        if up(_G[menu.name .. "Menu"]) then
+            return true
+        end
+    end
+    return false
+end
+
+-- The bar: under frame, or over it where there is no room under.
+local function showHints(prompts, frame)
+    if takenOver() then
+        hideHints()
+        return
+    end
     if not hints then
-        hints = CreateFrame("Frame", "StandardHints", UIParent)
+        hints = Standard.PromptBar(UIParent, "StandardHints")
         hints:SetFrameStrata("TOOLTIP")
         hints:SetClampedToScreen(true)
-        local back = hints:CreateTexture(nil, "BACKGROUND")
-        back:SetAllPoints()
-        back:SetColorTexture(0, 0, 0, 0.8)
-        hints.text = hints:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        hints.text:SetPoint("CENTER")
     end
-    hints.text:SetText(text)
-    hints:SetSize(math.max(1, hints.text:GetStringWidth()) + 24, 28)
+    hints:Set(prompts, 560)
     hints:ClearAllPoints()
     local _, bottom = nil, nil
     if frame and frame.GetRect then
@@ -905,18 +932,12 @@ local function showHints(text, frame)
     end
     if not frame then
         hints:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
-    elseif bottom and bottom * frame:GetEffectiveScale() < 40 then
+    elseif bottom and bottom * frame:GetEffectiveScale() < hints:GetHeight() + 8 then
         hints:SetPoint("BOTTOM", frame, "TOP", 0, 4)
     else
         hints:SetPoint("TOP", frame, "BOTTOM", 0, -4)
     end
     hints:Show()
-end
-
-local function hideHints()
-    if hints then
-        hints:Hide()
-    end
 end
 
 local function keysAt(button)
@@ -931,8 +952,8 @@ local function keysAt(button)
             y = "StandardItemMore"
         end
     end
-    local train = trainButton()
-    if train and inTrainer(button) then
+    local train = trainsAt(button)
+    if train then
         x = "StandardActButton"
         act:SetAttribute("clickbutton", train)
     end
@@ -1560,7 +1581,7 @@ frame:SetScript("OnUpdate", function(_, elapsed)
         local tip = not windows[1] and not gamepadUI() and tips()[1] or nil
         setDismiss(tip)
         if tip then
-            showHints(glyph("b") .. "Close this tip", tip.frame)
+            showHints({ { "b", word = "Close this tip" } }, tip.frame)
         end
     end
 end)

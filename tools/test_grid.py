@@ -36,6 +36,8 @@ local function widget()
     function w:SetAlpha(v) self.alpha = v end
     w.SetWordWrap = nothing
     function w:SetText(t) self.value = t end
+    w.SetFontObject = nothing
+    function w:GetStringWidth() return 60 end
     return w
 end
 
@@ -511,17 +513,25 @@ check("three tabs: Best, Recovery and Buffs",
 check("Best: food up, water down, health left, mana right", page(1) == {2: 2, 4: 14, 6: 15, 8: 3})
 check("Recovery: a row of food, a row of water, best in the middle column", page(2) == {2: 2, 1: 6, 3: 1, 8: 3})
 check("Buffs: potions on top, scrolls below, and rum nowhere", page(3) == {2: 16, 8: 17})
-def pads(i, menu_name="StandardFoodButton"):
-    """The D-pad picture showing on a square, and whether its dark disc shows with it."""
-    cell = g.named[f"{menu_name}Cell{i}"]
-    if not cell.pad:
-        return None, False
-    return (cell.pad.atlas if not cell.pad.hidden else None), not cell.pad.back.hidden
+def arrow(i, menu_name="StandardFoodButton"):
+    """How bright the arrow pointing to a square is, or None where it has none."""
+    lines = g.named[f"{menu_name}Cell{i}"].arrow
+    return lines[1].alpha if lines else None
 
 
-check("each square one D-pad press reaches shows its picture, on a disc",
-      [pads(i) for i in (2, 4, 6, 8)] == [("pad-2", True), ("pad-1", True), ("pad-3", True), ("pad-4", True)])
-check("corners and the middle show none", all(pads(i) == (None, False) for i in (1, 3, 5, 7, 9, 10, 12)))
+def said(menu_name):
+    """What the bar under a menu says, as "keys word" for each prompt."""
+    bar = g.named[f"{menu_name}Menu"].bar
+    return ["+".join(p[i] for i in range(1, len(p) + 1)) + " " + p["word"] for p in bar.prompts.values()]
+
+
+check("a bar under the menu says what the buttons do",
+      said("StandardFoodButton") == ["dpad Use that square", "lb+rb Page", " Same button: the middle", "b Close"]
+      and said("StandardStartButton") == ["dpad Use that square", "lb+rb Page", "start Game menu", "b Close"])
+check("every square but the middle has an arrow of its own",
+      all(arrow(i) is not None for i in (1, 2, 3, 4, 6, 7, 8, 9)) and arrow(5) is None and arrow(14) is None)
+check("bright where that way does something, faint where it does not",
+      [arrow(i) for i in (2, 4, 6, 8)] == [1, 1, 1, 1] and [arrow(i) for i in (1, 3, 7, 9)] == [0.25] * 4)
 check("every square has its name", cells[2].name.value == "Food" and cells[4].name.value == "Health"
       and cells[10].name.value == "item 6")
 check("closed to start with, and nothing bound", menu.shown is False and not g.down("UP"))
@@ -1420,10 +1430,12 @@ g.loadstring(actions, "Actions.lua")("Standard")
 event(g, "PLAYER_ENTERING_WORLD")
 g.Standard.commands.actions()
 xs = sorted({f.point[4] for f in g.frames.values() if f.scripts["OnDragStart"]})
-menu_xs = sorted({g.named[f"{m}Cell{i}"].point[4] for m in ("StandardFoodButton", "StandardStanceButton",
-                                                          "StandardStartButton") for i in range(1, 10)})
+def columns(cells):
+    return sorted({g.named[f"{m}Cell{i}"].point[4] for m in ("StandardFoodButton", "StandardStanceButton",
+                                                            "StandardStartButton") for i in cells})
 check("the window and every menu share one spacing",
-      xs == [30 + 100 * c for c in range(6)] and menu_xs == [30, 130, 230])
+      xs == [30 + 100 * c for c in range(6)] and columns((2, 4, 5, 6, 8)) == [40, 140, 240])
+check("the corner squares are set in, being smaller", columns((1, 3, 7, 9)) == [44, 244])
 
 # A paladin's Class tab: a row for each menu, the window as wide as the longest.
 lua, g = world("PALADIN")

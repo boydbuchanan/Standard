@@ -87,12 +87,23 @@ local function frame(kind, name)
     function f:ClearAllPoints() self.points = {} end
     function f:SetPoint(point, to) self.points[point] = to end
     function f:GetRect() end
-    function f:SetSize() end
+    function f:SetSize(_, height) self.height = height end
+    function f:GetHeight() return self.height or 0 end
     function f:SetAllPoints() end
     function f:SetClampedToScreen() end
-    function f:CreateTexture() return { SetAllPoints = function() end, SetColorTexture = function() end } end
+    function f:CreateTexture()
+        local t = {}
+        for _, n in ipairs({ "SetAllPoints", "SetColorTexture", "SetAtlas", "SetShown", "SetSize", "SetPoint",
+            "ClearAllPoints" }) do
+            t[n] = function() end
+        end
+        return t
+    end
     function f:CreateFontString()
-        local s = { SetPoint = function() end, GetStringWidth = function() return 100 end }
+        local s = { GetStringWidth = function() return 100 end }
+        for _, n in ipairs({ "SetPoint", "ClearAllPoints", "SetShown", "SetFontObject" }) do
+            s[n] = function() end
+        end
         function s:SetText(t) self.text = t end
         f.string = s
         return s
@@ -171,6 +182,10 @@ def check(label, condition):
 lua = LuaRuntime(unpack_returned_tuples=True)
 lua.execute(STUBS)
 g = lua.globals()
+# The real bar, on its own: the rest of Window.lua needs the game's windows.
+window_lua = (root / "Standard" / "Window.lua").read_text(encoding="utf-8")
+bar_lua = window_lua[window_lua.index("local BAR = {"):window_lua.index("function Standard.Hint")]
+g.loadstring("local Standard = _G.Standard\n" + bar_lua, "Window.lua")()
 g.loadstring(source, "Focus.lua")("Standard")
 ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
 
@@ -712,12 +727,16 @@ tick()
 
 
 def hints():
-    strip = g.named["StandardHints"]
-    return strip.string.text if strip is not None and strip.shown else ""
+    """What the bar says, as "key+key word" for each prompt; greyed ones are marked."""
+    bar = g.named["StandardHints"]
+    if bar is None or not bar.shown:
+        return []
+    return ["+".join(p[i] for i in range(1, len(p) + 1)) + " " + p["word"] + (" (grey)" if p["off"] else "")
+            for p in bar.prompts.values()]
 
 
 def says(word, key):
-    return f"icon{key}:18:18|a {word}" in hints()
+    return f"{key} {word}" in hints()
 
 
 lua.execute("ContainerFrameCombinedBags.shown = true junk = nil"
@@ -727,9 +746,9 @@ lua.execute("ContainerFrameCombinedBags.shown = true junk = nil"
             " sellall = button(MerchantFrame, 'MerchantSellAllJunkButton', 250, 100)"
             " MerchantFrame.shown = true")
 tick()
-check("a vendor starts on selling the junk", name() == "MerchantSellAllJunkButton" and says("Sell junk", 8))
+check("a vendor starts on selling the junk", name() == "MerchantSellAllJunkButton" and says("Sell junk", "a"))
 check("the strip says what else can be done: close, and the next window",
-      says("Close", 7) and says("Next window", 9))
+      says("Close", "b") and says("Next window", "lt+lb"))
 check("a trigger and a shoulder are ours with two windows up",
       g.bound("SHIFT-PADRSHOULDER") == "StandardWindowNext" and g.bound("ALT-9") == "StandardWindowPrevious")
 press("PADDLEFT")
@@ -738,24 +757,24 @@ for _ in range(4):
     press("PADDLEFT")
 for _ in range(4):
     press("PADDUP")
-check("the goods say Buy", name() == "MerchantItem1ItemButton" and says("Buy", 8))
+check("the goods say Buy", name() == "MerchantItem1ItemButton" and says("Buy", "a"))
 hit("StandardWindowNext")
 check("a trigger and a shoulder go to the bags", g.rawequal(lit().parent, g.ContainerFrameCombinedBags))
 press("PADDDOWN")
-check("an item says what A does here, and X and Y", says("Sell", 8) and says("Move", 5) and says("More", 6))
+check("an item says what A does here, and X and Y", says("Sell", "a") and says("Move", "x") and says("More", "y"))
 hit("StandardWindowNext")
 check("and back to the shop, where the glow was", name() == "MerchantItem1ItemButton")
 hit("StandardWindowNext")
 check("and to the bags again, on the same item", on(23))
 lua.execute("MerchantFrame.shown = false panels.left = nil")
 tick()
-check("with the shop shut, gear says Equip", says("Equip", 8))
+check("with the shop shut, gear says Equip", says("Equip", "a"))
 press("PADDRIGHT")
-check("and what nothing can be done with says only what X and Y do", "|a Equip" not in hints() and says("Move", 5))
+check("and what nothing can be done with says only what X and Y do", not any(h.startswith("a ") for h in hints()) and says("Move", "x"))
 check("one window: a trigger and a shoulder are nothing of ours", g.bound("SHIFT-PADRSHOULDER") is None)
 lua.execute("ContainerFrameCombinedBags.shown = false")
 tick()
-check("no window, no strip", hints() == "")
+check("no window, no strip", hints() == [])
 
 # A trainer: the list, and Train under it.
 lua.execute("""
@@ -764,15 +783,28 @@ services = CreateFrame("Frame") services.parent = ClassTrainerFrame
 ClassTrainerFrame.children[#ClassTrainerFrame.children + 1] = services
 skills = {}
 for i = 1, 3 do skills[i] = button(services, "Skill" .. i, 100, 400 - i * 20) skills[i].money = {} end
+-- The game marks the skill that Train teaches.
+function choose(n)
+    for i, skill in ipairs(skills) do
+        skill.selectedTex = { IsShown = function() return i == n end }
+    end
+end
+choose(1)
 ClassTrainerTrainButton = button(ClassTrainerFrame, "ClassTrainerTrainButton", 100, 100)
 """)
 tick()
-check("at a trainer, X trains from the list", name() == "Skill1" and g.bound("PAD3") == "StandardActButton"
+check("at a trainer, X trains the chosen skill", name() == "Skill1" and g.bound("PAD3") == "StandardActButton"
       and g.rawequal(g.named["StandardActButton"].attributes.clickbutton, g.ClassTrainerTrainButton)
-      and says("Train", 5))
+      and says("Train", "x"))
+press("PADDDOWN")
+check("on any other skill X does nothing and says nothing, so the wrong one is never bought",
+      name() == "Skill2" and g.bound("PAD3") is None and not any(h.startswith("x ") for h in hints()))
+lua.execute("choose(2)")
+tick()
+check("until that one is chosen", g.bound("PAD3") == "StandardActButton" and says("Train", "x"))
 select = g.named["StandardSelectButton"]
 select.scripts.PostClick(select)
-check("and picking a skill goes on to Train", name() == "ClassTrainerTrainButton" and says("Train", 8))
+check("and picking a skill goes on to Train", name() == "ClassTrainerTrainButton" and says("Train", "a"))
 lua.execute("ClassTrainerFrame.shown = false panels.left = nil")
 tick()
 
@@ -798,13 +830,13 @@ end
 """)
 tick()
 check("on a spell Y puts it on a button", name() == "Book1" and g.bound("PAD4") == "StandardItemMore"
-      and g.bound("PAD3") is None and says("Cast", 8) and says("Put on a button", 6))
+      and g.bound("PAD3") is None and says("Cast", "a") and says("Put on a button", "y"))
 hit("StandardItemMore")
 g.bound_items[1].pickup()
 check("by name, picked up from the book", g.bound_items[1].title == "Frostbolt" and list(g.pickedUp.values()) == [1])
 press("PADDRIGHT")
 check("a spell that is only ever on has neither", name() == "Book2" and g.bound("PAD4") is None
-      and "Cast" not in hints())
+      and not any("Cast" in h for h in hints()))
 lua.execute("PlayerSpellsFrame.shown = false panels.center = nil")
 tick()
 
@@ -841,10 +873,10 @@ check("with a tip up B closes it, and the D-pad and A stay the bars'",
 check("by the tip's own button", g.bound("PAD2") == "StandardDismissButton" and g.bound("PADDUP") is None
       and g.bound("PAD1") is None
       and g.rawequal(g.named["StandardDismissButton"].attributes.clickbutton, g.tipFrame.OkayButton)
-      and says("Close this tip", 7))
+      and says("Close this tip", "b"))
 lua.execute("tipFrame.shown = false")
 tick(1)
-check("and B is Cancel again once it has gone", g.bound("PAD2") is None and hints() == "")
+check("and B is Cancel again once it has gone", g.bound("PAD2") is None and hints() == [])
 
 # Moving actions on the bars.
 lua.execute("""
@@ -861,9 +893,9 @@ put, held = {}, nil
 """)
 tick()
 check("moving actions starts on the bars, all shown", g.asked[len(g.asked)] is True
-      and g.bound("PAD1") == "StandardPlaceButton:LeftButton" and says("Pick up", 8) and says("Clear", 5))
+      and g.bound("PAD1") == "StandardPlaceButton:LeftButton" and says("Pick up", "a") and says("Clear", "x"))
 hit("StandardPlaceButton")
-check("A picks up", g.held == 1 and g.Standard.editFrom == 1 and says("Put down", 8))
+check("A picks up", g.held == 1 and g.Standard.editFrom == 1 and says("Put down", "a"))
 press("PADDRIGHT")
 hit("StandardPlaceButton")
 check("and puts down", list(g.put.values()) == [2] and g.held is None)
