@@ -1238,7 +1238,7 @@ local function build()
             PickupAction(current.action)
             Standard.editFrom = current.action -- where it goes back if nothing else is chosen
         end
-        focus(current) -- the strip says what a press does now
+        focus(current) -- the bar says what a press does now
     end)
     for name, what in pairs({ StandardItemMove = moveItem, StandardItemMore = itemMenu }) do
         local button = CreateFrame("Button", name, UIParent)

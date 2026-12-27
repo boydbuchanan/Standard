@@ -36,13 +36,13 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 
 ### Menus and windows
 
-- Start opens a grid of the game's menus. Triggers with Start and Select open the common ones directly.
+- Start opens a grid of the game's menus, drawn as a D-pad: push a direction, or two for a corner. Triggers with Start and Select open the common ones directly.
 - One menu for food, drink, potions, bandages and buffs, with the best of each picked for you.
 - Class and pet menus on the trigger and shoulder buttons.
 - The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs. With two windows open, a trigger and a shoulder go from one to the other.
-- A strip under the window says what each button does to what is highlighted.
+- A bar under every menu and window shows what the buttons do.
 - Tips and tutorials close with B.
-- At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains from anywhere in the list.
+- At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains the chosen skill.
 - Press Y on a spell, macro or usable item to put it on a button.
 - New spells go onto a free button, and new ranks replace the old ones on your bars.
 - Move actions around your bars with the controller.
