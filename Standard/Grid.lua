@@ -25,10 +25,14 @@
 
 local Standard = _G.Standard
 
-local COLUMNS, ROWS = 3, 3
+local COLUMNS = 3
 local CORNER = 40      -- a corner square, smaller than the four on the cross
-local MARGIN = 10      -- room for the cross's arms and their arrows, on each side
-local GOLD, DARK = { 0.73, 0.46, 0.09 }, { 0.16, 0.12, 0.05 }
+local MARGIN, DROP = 12, 22 -- the squares are this much further in and down, for the cross round them
+local ARM = 42         -- half the width of the cross's arms: an icon and its name
+local REACH = 32       -- how far an arm goes on past the icon at its end
+local AT = 24          -- and how far past that icon its arrow is
+local ARROW = "Interface\\AddOns\\Standard\\Media\\arrow" -- points up (tools/make_icons.py)
+local GOLD, DARK, PALE = { 0.73, 0.46, 0.09 }, { 0.16, 0.12, 0.05 }, { 0.95, 0.83, 0.55 }
 -- Squares are numbered 1-9 in reading order, 5 being the middle. A list leaves the middle empty:
 local AROUND = { 2, 6, 8, 4, 1, 3, 9, 7 }
 -- Keys while a menu is open. 1-4 are the keyboard's D-pad; 7 and B are Cancel; the mouse's back and
@@ -167,79 +171,57 @@ local TAB = [[
 
 -- The cross -----------------------------------------------------------------
 
--- Where a square's row and column start, from the menu's top left.
-local function cellAt(column, row)
+-- The middle of the middle icon, from the menu's top left. The cross and its arrows are measured from
+-- it, so they are the same distance from the icons on every side.
+local function centre()
     local g = Standard.GRID
-    return g.side + MARGIN + column * g.pitchX, g.top + row * g.pitchY
+    return g.side + MARGIN + g.pitchX + g.cell / 2, g.top + DROP + g.pitchY + g.cell / 2
+end
+
+-- How far the icons at the ends of the cross reach from that middle, across and down.
+local function ends()
+    local g = Standard.GRID
+    return g.pitchX + g.cell / 2, g.pitchY + g.cell / 2
 end
 
 -- The D-pad's shape behind the squares: two arms, edged in gold.
 local function drawPlate(grid)
-    local g = Standard.GRID
     local plate = CreateFrame("Frame", nil, grid)
     plate:SetAllPoints()
     plate:SetFrameLevel(grid:GetFrameLevel() + 4) -- over the window's art, under the squares
-    local across, middleDown = cellAt(1, 1)
-    local left, top = cellAt(0, 0)
-    local right, bottom = cellAt(2, 2)
-    local under = g.cell + g.name
-    local arms = { -- left, top, right, bottom
-        { across - 14, top - 14, across + g.cell + 14, bottom + under + 14 },
-        { left - 28, middleDown - 6, right + g.cell + 28, middleDown + under + 4 },
-    }
+    local x, y = centre()
+    local across, down = ends()
+    local arms = { { ARM, down + REACH }, { across + REACH, ARM } } -- half of each one's size
     -- Both edges first, then both fills, so that no edge runs across where the arms meet.
     for layer, look in ipairs({ { GOLD, 2 }, { DARK, 0 } }) do
         for _, arm in ipairs(arms) do
             local colour, out = look[1], look[2]
             local piece = plate:CreateTexture(nil, "BACKGROUND", nil, layer)
             piece:SetColorTexture(colour[1], colour[2], colour[3], 1)
-            piece:SetPoint("TOPLEFT", plate, "TOPLEFT", arm[1] - out, -(arm[2] - out))
-            piece:SetPoint("BOTTOMRIGHT", plate, "TOPLEFT", arm[3] + out, -(arm[4] + out))
+            piece:SetSize(2 * (arm[1] + out), 2 * (arm[2] + out))
+            piece:SetPoint("CENTER", plate, "TOPLEFT", x, -y)
         end
     end
 end
 
--- An arrowhead of thin lines with its tip at x, y from the menu's top left, pointing dx (1 right) and
--- dy (1 up). Both at once makes the corner of a square: the two directions held together.
-local function arrow(sheet, dx, dy, x, y)
-    local lines = {}
-    for i = 0, 7 do
-        local line = sheet:CreateTexture(nil, "ARTWORK")
-        line:SetColorTexture(1, 0.78, 0.2, 1)
-        if dx ~= 0 and dy ~= 0 then
-            line:SetSize(9 - i, 1)
-            line:SetPoint("CENTER", sheet, "TOPLEFT", x - dx * (9 - i) / 2, -y - dy * (i + 0.5))
-        elseif dx == 0 then
-            line:SetSize(2 + 2 * i, 1)
-            line:SetPoint("CENTER", sheet, "TOPLEFT", x, -y - dy * (i + 0.5))
-        else
-            line:SetSize(1, 2 + 2 * i)
-            line:SetPoint("CENTER", sheet, "TOPLEFT", x - dx * (i + 0.5), -y)
-        end
-        lines[#lines + 1] = line
-    end
-    return lines
-end
-
--- A page's arrows, by the square each points to.
+-- A page's arrows, by the square each points to: four at the ends of the arms, and four at the corners
+-- in line with them, each pointing the way of the two directions held together.
 local function drawArrows(sheet)
-    local half = Standard.GRID.cell / 2
-    local inset = (Standard.GRID.cell - CORNER) / 2
-    local across, middleDown = cellAt(1, 1)
-    local left, top = cellAt(0, 0)
-    local right, bottom = cellAt(2, 2)
-    local far = right + Standard.GRID.cell
-    local list = {
-        [2] = arrow(sheet, 0, 1, across + half, top - 11),
-        [8] = arrow(sheet, 0, -1, across + half, bottom + Standard.GRID.cell + Standard.GRID.name + 11),
-        [4] = arrow(sheet, -1, 0, left - 25, middleDown + half),
-        [6] = arrow(sheet, 1, 0, far + 25, middleDown + half),
-    }
-    -- Beside the corner squares, on their outer side.
-    local west, east = left + inset - 10, far - inset + 10
-    local high, low = top + inset, bottom + inset + CORNER
-    list[1], list[3] = arrow(sheet, -1, 1, west, high), arrow(sheet, 1, 1, east, high)
-    list[7], list[9] = arrow(sheet, -1, -1, west, low), arrow(sheet, 1, -1, east, low)
+    local x, y = centre()
+    local across, down = ends()
+    local list = {}
+    for square = 1, 9 do
+        local dx, dy = (square - 1) % COLUMNS - 1, 1 - math.floor((square - 1) / COLUMNS)
+        if square ~= 5 then
+            local picture = sheet:CreateTexture(nil, "ARTWORK")
+            picture:SetTexture(ARROW)
+            picture:SetSize(14, 14)
+            picture:SetVertexColor(PALE[1], PALE[2], PALE[3])
+            picture:SetPoint("CENTER", sheet, "TOPLEFT", x + dx * (across + AT), -y + dy * (down + AT))
+            picture:SetRotation(math.atan2(-dx, dy))
+            list[square] = picture
+        end
+    end
     return list
 end
 
@@ -314,9 +296,10 @@ function Standard.CreateGrid(menu)
     local empties = menu.empties or { menu.empty }
     local grid = CreateFrame("Frame", name .. "Menu", UIParent, "SecureHandlerStateTemplate")
     grid:SetFrameStrata("DIALOG")
-    local width, height = Standard.GridSize(COLUMNS, ROWS, 0)
-    grid:SetSize(width + 2 * MARGIN, height + 8)
-    grid:SetPoint("CENTER", UIParent, "CENTER", 0, -60)
+    local x, y = centre()
+    local _, down = ends()
+    grid:SetSize(2 * x, y + down + REACH + 10)
+    grid:SetPoint("CENTER", UIParent, "CENTER", 0, -40)
     grid:EnableMouse(true)
     grid:Hide()
     Standard.Window(grid, menu.title, menu.icon)
@@ -414,7 +397,7 @@ function Standard.CreateGrid(menu)
             local inset = size and (Standard.GRID.cell - size) / 2 or 0
             Standard.GridSquare(cell, size)
             Standard.GridPlace(cell, grid, (i - 1) % COLUMNS, math.floor((i - 1) / COLUMNS),
-                MARGIN + inset, inset)
+                MARGIN + inset, DROP + inset)
             cell.count = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             cell.count:SetPoint("BOTTOMRIGHT", -3, 3)
             cell.key = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -515,8 +498,8 @@ function Standard.CreateGrid(menu)
                 cell.key:SetText(entry and entry.command and Standard.WindowKey(entry.command) or "")
                 cell.count:SetText(count and count > 1 and tostring(count) or "")
                 -- An arrow is bright where that way does something.
-                for _, line in ipairs(cell.arrow or {}) do
-                    line:SetAlpha(icon ~= nil and entry.type ~= nil and 1 or 0.25)
+                if cell.arrow then
+                    cell.arrow:SetAlpha(icon ~= nil and entry.type ~= nil and 1 or 0.25)
                 end
             end
             if p == 1 and menu.needsPet and not UnitExists("pet") then

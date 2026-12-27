@@ -23,7 +23,10 @@ function UnitLevel() return level end
 local function nothing() end
 local function widget()
     local w = {}
-    w.SetPoint, w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing, nothing
+    w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing
+    function w:SetPoint(...) self.point = { ... } end
+    w.SetVertexColor = nothing
+    function w:SetRotation(angle) self.turned = angle end
     w.SetColorTexture, w.SetTextColor, w.ClearAllPoints = nothing, nothing, nothing
     function w:SetBlendMode(m) self.blend = m end
     w.SetTexCoord, w.AddMaskTexture = nothing, nothing
@@ -515,8 +518,8 @@ check("Recovery: a row of food, a row of water, best in the middle column", page
 check("Buffs: potions on top, scrolls below, and rum nowhere", page(3) == {2: 16, 8: 17})
 def arrow(i, menu_name="StandardFoodButton"):
     """How bright the arrow pointing to a square is, or None where it has none."""
-    lines = g.named[f"{menu_name}Cell{i}"].arrow
-    return lines[1].alpha if lines else None
+    picture = g.named[f"{menu_name}Cell{i}"].arrow
+    return picture.alpha if picture else None
 
 
 def said(menu_name):
@@ -530,6 +533,18 @@ check("a bar under the menu says what the buttons do",
       and said("StandardStartButton") == ["dpad Use that square", "lb+rb Page", "start Game menu", "b Close"])
 check("every square but the middle has an arrow of its own",
       all(arrow(i) is not None for i in (1, 2, 3, 4, 6, 7, 8, 9)) and arrow(5) is None and arrow(14) is None)
+def place(i):
+    """Where an arrow is, from the menu's top left: across, and down."""
+    point = g.named[f"StandardFoodButtonCell{i}"].arrow.point
+    return point[4], -point[5]
+
+
+check("the corner arrows are in line with the others, both ways",
+      all(place(c)[0] == place(side)[0] and place(c)[1] == place(end)[1]
+          for c, side, end in ((1, 4, 2), (3, 6, 2), (7, 4, 8), (9, 6, 8))))
+check("and every arm is as long as the others",
+      place(2)[0] - place(4)[0] == place(4)[1] - place(2)[1] == place(6)[0] - place(2)[0]
+      == place(8)[1] - place(4)[1])
 check("bright where that way does something, faint where it does not",
       [arrow(i) for i in (2, 4, 6, 8)] == [1, 1, 1, 1] and [arrow(i) for i in (1, 3, 7, 9)] == [0.25] * 4)
 check("every square has its name", cells[2].name.value == "Food" and cells[4].name.value == "Health"
@@ -1151,7 +1166,7 @@ check("the window lists every button of ours", window.shown is True and titles =
 def place_of(name):
     """(column, row) of a square in the window, from where it was put."""
     point = rows[titles.index(name)].point
-    return ((point[4] - 30) / 76, (-point[5] - 66) / 74)
+    return ((point[4] - 30) / 76, (-point[5] - 66) / 76)
 
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
@@ -1434,8 +1449,8 @@ def columns(cells):
     return sorted({g.named[f"{m}Cell{i}"].point[4] for m in ("StandardFoodButton", "StandardStanceButton",
                                                             "StandardStartButton") for i in cells})
 check("the window and every menu share one spacing",
-      xs == [30 + 100 * c for c in range(6)] and columns((2, 4, 5, 6, 8)) == [40, 140, 240])
-check("the corner squares are set in, being smaller", columns((1, 3, 7, 9)) == [44, 244])
+      xs == [30 + 100 * c for c in range(6)] and columns((2, 4, 5, 6, 8)) == [42, 142, 242])
+check("the corner squares are set in, being smaller", columns((1, 3, 7, 9)) == [46, 246])
 
 # A paladin's Class tab: a row for each menu, the window as wide as the longest.
 lua, g = world("PALADIN")
@@ -1444,7 +1459,7 @@ login(g)
 g.Standard.commands.actions()
 window = g.named["StandardActionsWindow"]
 shown = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]
-at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 66) / 74) for f in shown}
+at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 66) / 76) for f in shown}
 check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == (0, 0) and at["Command"] == (3, 0)
       and at["Res Auras"] == (0, 1) and at["Buffs"] == (0, 2) and at["Protection"] == (2, 2)
       and at["Auras"] == (0, 4) and at["Retribution"] == (1, 4))

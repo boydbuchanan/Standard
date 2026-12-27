@@ -1,4 +1,5 @@
-"""Draws the small mouse pictures the bars use: Standard/Media/mouse-{left,right,back,forward}.tga
+"""Draws our own small pictures, in Standard/Media: the mouse ones the bars use
+(mouse-{left,right,back,forward}.tga) and the arrowhead round the grid menus (arrow.tga).
 
 Run from the project folder:  python tools/make_icons.py [preview.png]
 """
@@ -40,6 +41,16 @@ def mouse(button):
     return image.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+def arrowhead():
+    """Pointing up, white so the game can colour it, in the middle so it can be turned about."""
+    image = Image.new("RGBA", (BIG, BIG), (255, 255, 255, 0))
+    draw = ImageDraw.Draw(image)
+    corners = [(128, 68), (232, 188), (24, 188)]
+    draw.polygon(corners, fill=(255, 255, 255, 255))
+    draw.line(corners + corners[:2], fill=(255, 255, 255, 255), width=20, joint="curve")  # rounded
+    return image.resize((SIZE, SIZE), Image.LANCZOS)
+
+
 icons = {name: mouse(name) for name in ("left", "right", "back", "forward")}
 OUT.mkdir(exist_ok=True)
 for name, image in icons.items():
@@ -53,4 +64,5 @@ if len(sys.argv) > 1:
         small = icons[name].resize((24, 24), Image.LANCZOS)
         sheet.paste(small, (i * 140 + 58, 146), small)
     sheet.save(sys.argv[1])
-print("wrote", ", ".join(f"mouse-{n}.tga" for n in icons))
+arrowhead().save(OUT / "arrow.tga", compression=None)
+print("wrote arrow.tga,", ", ".join(f"mouse-{n}.tga" for n in icons))

@@ -55,7 +55,7 @@ end
 local GRID = {
     cell = 48,   -- a square
     pitchX = 76, -- from one square to the next, across
-    pitchY = 74, -- and down
+    pitchY = 76, -- and down: the same, so a grid menu's cross is as tall as it is wide
     side = 30,   -- left and right of the squares
     top = 66,    -- above them: the title bar, the corner picture and the heading
     name = 16,   -- the line under a square
