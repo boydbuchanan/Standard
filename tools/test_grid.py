@@ -1484,14 +1484,22 @@ check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == 
 g.named["StandardActionsTab4"].scripts.OnClick(g.named["StandardActionsTab4"])
 art = [f for f in g.frames.values() if f.template == "PortraitFrameFlatBaseTemplate" and g.rawequal(f.parent, window)]
 check("the tab in use names the window", art[0].title == "Class")
-check("and every tab's window is tall enough for the tabs down its side", window.height >= 36 + 4 * 55 + 8)
+def size_on(t):
+    g.named[f"StandardActionsTab{t}"].scripts.OnClick(g.named[f"StandardActionsTab{t}"])
+    return window.width, window.height
+
+
+sizes = {size_on(t) for t in range(1, 5)}
+check("the window is one size on every tab", len(sizes) == 1)
+check("and tall enough for the tabs down its side", window.height >= 36 + 4 * 55 + 8)
 narrow = window.width
 lua.execute('for _, id in ipairs({ 980, 702, 8017, 324 }) do learnt[C_Spell.GetSpellName(id)] = id end')
 g.Standard.commands.actions()
 g.Standard.commands.actions()
 check("opening it again makes no new squares",
       len([f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]) == len(shown))
-check("six columns until a row needs more", narrow == 2 * 30 + 5 * 76 + 48 and window.width == narrow)
+check("six columns until a row needs more", narrow == 2 * 30 + 5 * 76 + 48 and window.width == narrow
+      and {size_on(t)[0] for t in range(1, 5)} == {narrow})
 
 # A mage.
 lua, g = world("MAGE")

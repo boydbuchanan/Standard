@@ -135,7 +135,7 @@ With a trigger held, the shoulders are class actions.
 
 ## Releasing
 
-Pushing a version tag (for example `v0.45`) builds the release: `Standard.zip` and `steam-install.sh`. The tests are in `tools/`.
+Pushing a version tag (for example `v0.46`) builds the release: `Standard.zip` and `steam-install.sh`. The tests are in `tools/`.
 
 ---
 

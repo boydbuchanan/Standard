@@ -722,14 +722,13 @@ local function buildWindow()
     window.CloseButton = close -- the Cancel icon presses it (Focus.lua)
     close:SetScript("OnClick", function() window:Hide() end)
 
-    local sheets, sizes, titles, showing = {}, {}, {}, 1
+    local sheets, titles, showing = {}, {}, 1
     window.Tabs = {} -- with numTabs and selectedTab, as the game's windows have: the shoulders turn them
     local function turn(n)
         showing, window.selectedTab = n, n
         for i, sheet in ipairs(sheets) do
             sheet:SetShown(i == n)
         end
-        window:SetSize(unpack(sizes[n]))
         art:SetTitle(titles[n]) -- the tab in use names the window, as in the bags
     end
     local ours = Standard.ClassRows()[1] and #TABS or #TABS - 1
@@ -757,9 +756,11 @@ local function buildWindow()
         Standard.TabSelected(sheet, tab)
     end
 
-    -- Each time it opens: a spell learned since the last time gets its square.
+    -- Each time it opens: a spell learned since the last time gets its square. The window is one size on
+    -- every tab: what the largest needs, and at least what the tabs down its side do.
     local function refresh()
         local rows = contents()
+        local width, height = 0, Standard.TabsHeight(count)
         for t = 1, count do
             local columns, lines = COLUMNS, t == 1 and 4 or 3 -- the settings need four lines
             if t > ours then
@@ -768,9 +769,10 @@ local function buildWindow()
                 columns = columnsFor(rows[t])
                 lines = math.max(lines, layout(sheets[t], rows[t], columns))
             end
-            local width, height = Standard.GridSize(columns, lines, 1)
-            sizes[t] = { width, math.max(height, Standard.TabsHeight(count)) }
+            local across, down = Standard.GridSize(columns, lines, 1)
+            width, height = math.max(width, across), math.max(height, down)
         end
+        window:SetSize(width, height)
         turn(showing)
     end
 
