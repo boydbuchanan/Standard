@@ -168,6 +168,8 @@ function IsShiftKeyDown() return shift end
 function IsAltKeyDown() return alt end
 UIErrorsFrame = { AddMessage = function(self, text) self.last = text end }
 -- As Bars.lua has it: bar 2 is the left trigger's, and A on its own is Jump.
+Standard.FRIEND = "CLICK StandardFriendButton:LeftButton"
+Standard.FRIEND_CLICK = "/click StandardFriendButton LeftButton"
 function Standard.BarsOn() return true end
 placed = {}
 function Standard.SetPlacing(on) placed[#placed + 1] = on end
@@ -1498,7 +1500,7 @@ lua, g = world("WARRIOR")
 lua.execute('bar[ActionButton9.action] = { "spell", 78 }')
 login(g)
 check("with 9 not targeting, bar 1 is left alone", g.bar[g.ActionButton9.action] is not None)
-g.bound9 = "TARGETNEARESTFRIEND"
+g.bound9 = "CLICK StandardFriendButton:LeftButton"
 event(g, "PLAYER_ENTERING_WORLD")
 check("once it targets, what was there moves to a free slot",
       g.bar[g.ActionButton9.action] is None and on_bar(g, "MultiBarBottomLeftButton1") == 78 and g.cursor is None

@@ -95,6 +95,8 @@ local function successor(name, body)
         return "Weapon buffs", body
     elseif body == "/click StandardPoisonButton" then
         return "MH Poisons", "/click StandardMHPoisonButton" -- each hand has its own shoulder now
+    elseif body == "/targetfriend" and name == "Target friend" then
+        return name, Standard.FRIEND_CLICK -- steps through your group now
     end
 end
 
@@ -351,7 +353,7 @@ local function placeDefaults()
     end
     db.targets = db.targets or {}
     -- Only once the keys do target: with your own keys back, nothing is hidden.
-    if not db.targets[who] and GetBindingAction("9") == "TARGETNEARESTFRIEND" then
+    if not db.targets[who] and GetBindingAction("9") == Standard.FRIEND then
         clearTargets()
         db.targets[who] = true
     end

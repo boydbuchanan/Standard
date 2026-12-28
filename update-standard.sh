@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates Standard and Standard Bags: runs install-standard.sh, kept in the same folder, which fetches
+# Updates Standard and its companion addons: runs install-standard.sh, kept in the same folder, which fetches
 # the latest release. Anything you give this is passed on to it.
 
 here=$(dirname "$(readlink -f "$0")")

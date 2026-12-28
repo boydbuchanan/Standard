@@ -1,4 +1,4 @@
-# Pushing a tag such as v0.44 makes a release with the two addons zipped, ready to extract into
+# Pushing a tag such as v0.44 makes a release with the addons zipped, ready to extract into
 # Interface\AddOns, and the installer and updater for Linux, in a tar so that they stay programs that
 # can be run by clicking them. The zip keeps one name so the installer can find it.
 name: Release
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Zip the addons
-        run: zip -r Standard.zip Standard StandardBags
+        run: zip -r Standard.zip Standard StandardBags StandardContext
       - name: Pack the Linux scripts
         run: chmod +x install-standard.sh update-standard.sh && tar -czf Standard-linux.tar.gz install-standard.sh update-standard.sh
       - name: Publish the release

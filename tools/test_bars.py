@@ -261,6 +261,24 @@ function UnitExists(u) return units[u] ~= nil and units[u].exists ~= false end
 function UnitGUID(u) return units[u] and units[u].guid end
 function UnitCanAttack(_, u) return units[u] ~= nil and units[u].hostile == true end
 function UnitIsDead(u) return units[u] ~= nil and units[u].dead == true end
+function UnitIsUnit(a, b) return units[a] ~= nil and units[b] ~= nil and units[a].guid == units[b].guid end
+-- A group, and what a secure snippet run before a click may ask about it.
+group, wraps = false, {}
+function PlayerInGroup() return group and "party" or false end
+function UnitPlayerOrPetInParty(u)
+    for i = 1, 4 do if UnitIsUnit(u, "party" .. i) then return true end end
+    return false
+end
+function SecureCmdOptionParse(text)
+    assert(text == "[@target,harm] y")
+    return UnitCanAttack("player", "target") and "y" or nil
+end
+function SecureHandlerWrapScript(f, script, header, pre) wraps[f] = pre end
+function pressWrapped(f)
+    local me = { GetAttribute = function(_, k) return f.attributes[k] end,
+                 SetAttribute = function(_, k, v) f.attributes[k] = v end }
+    assert(loadstring("local self = ...\n" .. wraps[f]))(me)
+end
 pad = nil
 C_GamePad = { GetActiveDeviceID = function() return pad and 1 end,
               GetDeviceMappedState = function() return pad and { labelStyle = pad } end }
@@ -493,7 +511,7 @@ check("triggers: the pad does what Shift and Alt do",
       and binds["ALT-SHIFT-PAD4"] == binds["ALT-SHIFT-6"] and binds["SHIFT-PADLSHOULDER"] == binds["SHIFT-9"]
       and binds["ALT-PADRSHOULDER"] == binds["ALT-0"])
 check("shoulders alone target: pad, 9 / 0 and the mouse's back and forward",
-      [binds[k] for k in ("PADLSHOULDER", "9", "BUTTON4")] == ["TARGETNEARESTFRIEND"] * 3
+      [binds[k] for k in ("PADLSHOULDER", "9", "BUTTON4")] == ["CLICK StandardFriendButton:LeftButton"] * 3
       and [binds[k] for k in ("PADRSHOULDER", "0", "BUTTON5")] == ["TARGETNEARESTENEMY"] * 3)
 check("with a trigger the mouse buttons are that bar's shoulders",
       [binds[k] for k in ("SHIFT-BUTTON4", "ALT-BUTTON5", "ALT-SHIFT-BUTTON4")]
@@ -570,10 +588,61 @@ by_click = click_buttons(g)
 text = {name: f.attributes.macrotext for name, f in by_click.items()}
 check("every icon can be clicked", clickable(g) == COVERS)
 check("9 and 0 on bar 1 target, with the controller screen's reticles",
-      (text["ActionButton9"], text["ActionButton10"]) == ("/targetfriend", "/targetenemy")
+      (text["ActionButton9"], text["ActionButton10"])
+      == ("/targetfriend [nogroup]\n/click [group] StandardFriendButton LeftButton", "/targetenemy")
       and sorted(t.atlas for f in g.frames.values() if f.covered is not None and f.textures
                  for t in f.textures.values() if t.atlas and "targeting" in t.atlas)
       == ["gamepad-targeting-friendly", "gamepad-targeting-hostile"])
+
+# The left shoulder in a group: you, then each of the party.
+friend = ours(g, name="StandardFriendButton")[0]
+g.theFriend = friend
+
+
+def press():
+    lua.execute("pressWrapped(theFriend)")
+    if friend.attributes.type != "target":
+        return None
+    picked = friend.attributes.unit
+    lua.execute('units.target = units["%s"]' % picked)  # the click targets it, and the game says so
+    fire("PLAYER_TARGET_CHANGED")
+    return picked
+
+
+check("alone, the left shoulder is the game's own target a friend",
+      press() is None and (friend.attributes.type, friend.attributes.macrotext) == ("macro", "/targetfriend"))
+lua.execute('group, units = true, { player = { guid = "me" }, party1 = { guid = "a" }, party2 = { guid = "b" } }')
+check("in a group: you, each of the party, then you again",
+      [press() for _ in range(4)] == ["player", "party1", "party2", "player"])
+press()
+lua.execute("units.target = nil")
+fire("PLAYER_TARGET_CHANGED")
+check("with the target dropped it starts at you", press() == "player")
+press()
+lua.execute('units.target = { guid = "wolf", hostile = true }')
+fire("PLAYER_TARGET_CHANGED")
+check("and with an enemy targeted", press() == "player")
+lua.execute('units.target = units.party1')
+fire("PLAYER_TARGET_CHANGED")
+check("it goes on from whoever you picked another way", press() == "party2")
+lua.execute('units.target = { guid = "stranger" }')
+fire("PLAYER_TARGET_CHANGED")
+check("someone outside the group counts as nobody", press() == "player")
+lua.execute("inCombat = true")
+order = []
+for _ in range(3):  # in a fight nothing may be written from outside the game's own press
+    lua.execute("pressWrapped(theFriend) units.target = units[theFriend.attributes.unit]")
+    order.append(friend.attributes.unit)
+lua.execute('units.target = nil pressWrapped(theFriend) inCombat, group, units = false, false, {}')
+check("in a fight it steps the same way", order == ["party1", "party2", "player"]
+      and friend.attributes.unit == "player")
+
+lua2, g2, _ = load_addon(before='StandardDB = { keysVersion = { account = 8 }, arranged = { Tester = true } } '
+                                'for _, key in ipairs({ "9", "BUTTON4", "PADLSHOULDER" }) do '
+                                'binds[key] = "TARGETNEARESTFRIEND" end')
+check("a shoulder an earlier version set up is moved to the new targeting",
+      [g2.binds[k] for k in ("9", "BUTTON4", "PADLSHOULDER")] == ["CLICK StandardFriendButton:LeftButton"] * 3)
+
 check("cancel and jump press the game's buttons down and up",
       text["ActionButton7"] == f"/click {GAMEBAR}7 LeftButton 1\n/click {GAMEBAR}7 LeftButton 0"
       and text["ActionButton8"] == f"/click {GAMEBAR}8 LeftButton 1\n/click {GAMEBAR}8 LeftButton 0")

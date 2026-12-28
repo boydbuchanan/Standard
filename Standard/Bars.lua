@@ -57,18 +57,52 @@ end
 local INTERACT_CLICK = press(GAME_BAR .. "5")
 local INSPECT_CLICK = click("StandardInspectButton")
 
+-- The left shoulder. The game's "target a friend" takes anyone near and never you, which is no use for
+-- healing a group. In a group StandardFriendButton steps through you and your party instead; alone it
+-- is the game's own. A click cannot press that button when it is running a macro, so the macro here
+-- does the lone case itself.
+local FRIEND = "CLICK StandardFriendButton:LeftButton"
+local OLD_FRIEND = "TARGETNEARESTFRIEND" -- what an earlier version bound there
+local FRIEND_CLICK = "/targetfriend [nogroup]\n/click [group] StandardFriendButton LeftButton"
+Standard.FRIEND, Standard.FRIEND_CLICK = FRIEND, FRIEND_CLICK
+local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" } -- in a raid, your own group
+-- Run by the game before each press, in a fight too. "at" is who was picked last.
+local FRIEND_PRESS = [[
+    if not PlayerInGroup() then
+        self:SetAttribute("type", "macro")
+        return
+    end
+    self:SetAttribute("type", "target")
+    local at = self:GetAttribute("at") or 0
+    -- From the top, which is you, if the target was dropped or is not one of the group.
+    if not UnitExists("target") or SecureCmdOptionParse("[@target,harm] y")
+        or (at ~= 1 and not UnitPlayerOrPetInParty("target")) then
+        at = 0
+    end
+    for step = 1, 5 do
+        local i = (at + step - 1) % 5 + 1
+        local unit = i == 1 and "player" or "party" .. (i - 1)
+        if UnitExists(unit) then
+            self:SetAttribute("at", i)
+            self:SetAttribute("unit", unit)
+            return
+        end
+    end
+]]
+local friend -- the button
+
 -- The controller button drawn on each bar button: {atlas pattern, names for buttons 1-12, then the
 -- two triggers}. The game's own controller pictures, matching the controller that is plugged in.
 local XBOX = { "gamepad-xbox1-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
     "buttonx", "buttony", "buttonb", "buttona", "trigger-lb", "trigger-rb", "view", "menu",
-    "trigger-lt", "trigger-rt", "dpadall" } }
+    "trigger-lt", "trigger-rt", "dpadall", "stick-r3" } }
 local ICONS = {
     Shapes = { "gamepad-ps-%s-normal", { "dpadleft", "dpadup", "dpadright", "dpaddown",
         "buttonsquare", "buttontriangle", "buttoncircle", "buttoncrox", "triggerl1", "triggerr1", "touchpad", "menu",
-        "triggerl2", "triggerr2", "dpadall" } },
+        "triggerl2", "triggerr2", "dpadall", "stickr3" } },
     Reverse = { "gamepad-switch-128x-%s-normal", { "dpad-left", "dpad-up", "dpad-right", "dpad-down",
         "face-y", "face-x", "face-a", "face-b", "shoulder-l", "shoulder-r", "minus", "plus", "zl", "zr",
-        "dpad-all" } },
+        "dpad-all", "stick-r3" } },
 }
 local MOUSE_ICONS = { BUTTON1 = "left", BUTTON2 = "right", BUTTON4 = "back", BUTTON5 = "forward" }
 local MEDIA = "Interface\\AddOns\\Standard\\Media\\mouse-"
@@ -98,7 +132,8 @@ local FIXED = {
         [7] = action("CLICK " .. BACK_BUTTON .. ":LeftButton", "Cancel", press(BACK_BUTTON), nil, "128-redbutton-exit"),
         [8] = action("JUMP", "Jump", press(GAME_BAR .. "8"), nil, "gamepad-ability-icon-jump"),
         -- A shoulder on its own targets, like Tab. The pictures are the controller screen's own.
-        [9] = action("TARGETNEARESTFRIEND", "Target a friend", "/targetfriend", nil, "gamepad-targeting-friendly"),
+        [9] = action(FRIEND, "Target a friend (in a group: you, then your party)", FRIEND_CLICK, nil,
+            "gamepad-targeting-friendly"),
         [10] = action("TARGETNEARESTENEMY", "Target an enemy", "/targetenemy", nil, "gamepad-targeting-hostile"),
         [11] = action("OPENALLBAGS", "Bags", click("MainMenuBarBackpackButton"), "INV_Misc_Bag_08"),
         [12] = action("CLICK StandardStartButton:LeftButton", "Menus (Start again: Game Menu)",
@@ -136,7 +171,7 @@ Standard.playButtons = {
     draggable("Cancel", press(BACK_BUTTON), "Spell_ChargeNegative", "7 / B", { atlas = "128-redbutton-exit" }),
     draggable("Jump", press(GAME_BAR .. "8"), "Ability_Rogue_Sprint", "8 / A",
         { atlas = "gamepad-ability-icon-jump" }),
-    draggable("Target friend", "/targetfriend", "Spell_Holy_Heal", "9 / LB",
+    draggable("Target friend", FRIEND_CLICK, "Spell_Holy_Heal", "9 / LB",
         { atlas = "gamepad-targeting-friendly" }),
     draggable("Target enemy", "/targetenemy", "Ability_Hunter_SniperShot", "0 / RB",
         { atlas = "gamepad-targeting-hostile" }),
@@ -231,7 +266,7 @@ local function controllerIcons()
 end
 
 -- The controller's picture for a button: 1-4 the D-pad, 5-8 the faces, 9 and 10 the shoulders, 11 and 12
--- Select and Start, 13 and 14 the triggers, 15 the whole D-pad.
+-- Select and Start, 13 and 14 the triggers, 15 the whole D-pad, 16 the right stick's click.
 function Standard.PadIcon(n)
     local icons = controllerIcons()
     return icons[1]:format(icons[2][n])
@@ -798,6 +833,29 @@ local function barArt(shown)
     end
 end
 
+local function buildFriend()
+    friend = CreateFrame("Button", "StandardFriendButton", UIParent, "SecureActionButtonTemplate")
+    friend:SetAttribute("type", "macro")
+    friend:SetAttribute("macrotext", "/targetfriend")
+    friend:SetAttribute("useOnKeyDown", false)
+    friend:RegisterForClicks("AnyUp")
+    local header = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+    SecureHandlerWrapScript(friend, "OnClick", header, FRIEND_PRESS)
+end
+
+-- Out of a fight the next press goes on from whoever is targeted, however they were picked.
+local function followTarget()
+    if friend and not InCombatLockdown() then
+        local at = 0
+        for i, unit in ipairs(GROUP_UNITS) do
+            if UnitIsUnit("target", unit) then
+                at = i
+            end
+        end
+        friend:SetAttribute("at", at)
+    end
+end
+
 local function build()
     for layer, info in ipairs(LAYERS) do
         outlines[layer], labels[layer], covers[layer], clicks[layer] = {}, {}, {}, {}
@@ -837,6 +895,7 @@ local function build()
     own:SetAttribute("useOnKeyDown", false)
     own:RegisterForClicks("AnyUp")
 
+    buildFriend()
     buildSwitches()
     Standard.Clusters.Build(LAYERS)
     for layer in ipairs(LAYERS) do
@@ -1182,6 +1241,18 @@ local function setup()
         updateMouseIcons()
         updateWindowKeys()
     end
+    if not (db.keysOff and db.keysOff[owner]) then
+        local moved = false
+        for _, key in ipairs({ KEYS[9], MOUSE[9], PAD[9] }) do
+            if GetBindingAction(key) == OLD_FRIEND then
+                SetBinding(key, FRIEND)
+                moved = true
+            end
+        end
+        if moved then
+            SaveBindings(GetCurrentBindingSet())
+        end
+    end
     if GetBindingAction("PADRSTICK") == OLD_FOOD then
         SetBinding("PADRSTICK", PING)
         SaveBindings(GetCurrentBindingSet())
@@ -1273,6 +1344,7 @@ frame:SetScript("OnEvent", function(_, event)
         refreshSwitches()
         return
     elseif event == "PLAYER_TARGET_CHANGED" then
+        followTarget()
         refreshSwitches()
         return
     end

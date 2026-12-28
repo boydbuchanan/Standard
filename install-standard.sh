@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Installs or updates Standard and Standard Bags for World of Warcraft Forever on Linux (a Steam
+# Installs or updates Standard, Standard Bags and Standard Context for World of Warcraft Forever on Linux (a Steam
 # Machine or Steam Deck, where the game runs under Proton, perhaps on another drive).
 #
 #   bash install-standard.sh                       find the game and install the latest release
 #   bash install-standard.sh Standard.zip          install from a zip you already have
 #   bash install-standard.sh "/path/to/_forever_"  say where the game is (can go with a zip)
 #
-# Only the Standard and StandardBags folders are replaced. Your settings are kept: the game saves
+# Only the addon folders that are in the zip, all named Standard..., are replaced. Your settings are kept: the game saves
 # them elsewhere.
 
 set -euo pipefail
 
 URL="https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip"
-NAMES=(Standard StandardBags)
 
 fail() {
     echo "$*" >&2
@@ -84,12 +83,16 @@ if command -v unzip >/dev/null; then
 else
     bsdtar -xf "$zip" -C "$tmp/new"
 fi
-for name in "${NAMES[@]}"; do
-    [[ -f $tmp/new/$name/$name.toc ]] || fail "That zip does not hold $name. Nothing was changed."
+[[ -f $tmp/new/Standard/Standard.toc ]] || fail "That zip does not hold Standard. Nothing was changed."
+# Every addon of ours in the zip, so that a new one needs no new script.
+names=()
+for dir in "$tmp"/new/Standard*/; do
+    name=$(basename "$dir")
+    [[ ! -f $dir$name.toc ]] || names+=("$name")
 done
 
 mkdir -p "$addons"
-for name in "${NAMES[@]}"; do
+for name in "${names[@]}"; do
     target=$addons/$name
     [[ ! -L $target ]] || fail "$target is a link, so it is left alone."
     rm -rf -- "$target"

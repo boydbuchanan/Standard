@@ -30,6 +30,9 @@ EXTRA_READ = [
     "BACKPACK_TOOLTIP", "NUM_BAG_FRAMES", "NUM_REAGENTBAG_FRAMES",  # the bags
     "UnitUsesAmmo",
     "ContainerFrameMixin", "MenuUtil", "EventRegistry",
+    "ForeverQuestPinsDB",  # another addon's settings, only read
+    # the game's own list's colors, dash and quest title
+    "OBJECTIVE_TRACKER_COLOR", "QUEST_DASH", "SetQuestTitleLevelAndDifficultyColor",
 ]
 
 lines = []
@@ -41,7 +44,7 @@ lines.append('exclude_files = { "tools/**" }')
 lines.append("")
 lines.append("-- Globals our addons are allowed to set.")
 lines.append("globals = {")
-for name in ["Standard", "StandardDB", "StandardBagsDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
+for name in ["Standard", "StandardDB", "StandardBagsDB", "StandardContextDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
     lines.append(f'    "{name}",')
 lines.append("}")
 lines.append("")

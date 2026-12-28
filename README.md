@@ -61,12 +61,34 @@ Included. To use another bag addon, turn Standard Bags off in the game's AddOns 
 - A delete button that offers your cheapest junk, stack and reagent, to make room. At a vendor it sells the junk instead.
 - Hold a trigger to jump to the buttons above the bags.
 
+### Standard Context
+
+Included. To keep the game's own quest list, turn Standard Context off in the game's AddOns list.
+
+- A list of what is near you takes the place of the game's: only this region's quests. A zone's map takes in some of its neighbors, and quests over there are listed below, under that zone's own name. There is nothing to click or set.
+- Quests whose map area you are standing in are on top, shaded blue. The rest are closest first, by the nearest edge of their areas. The order holds during a fight.
+- Finished quests are one line each at the bottom, the first left off when there is no room.
+- A quest's item is beside it. **LT + right stick click** (Shift+G) uses the top one's.
+- In a dungeon it lists that dungeon's quests. The game does not say where you are in there, so they are not sorted by distance.
+- The full list is on the map. Your tracked quests are left as they are. Whatever else the game's list shows, such as a tracked recipe, is hidden with it.
+- Enemies a quest needs are marked on their nameplates, with your count (3/8) beside the mark.
+- Every enemy's nameplate tells how far off it is, on the other side from the quest mark: a melee picture within 5 yards, then the yards (10, 15, 20 ... 40+) with a picture of your class's attack that reaches that far. The number is the farthest it can be: 30 is more than 25 and no more than 30. White is close in, yellow ranged, orange the farthest, and a red number means nothing is sure to reach. Charging, throwing and shooting show only past 10 yards, as they cannot be done from closer than 8. The pictures are the game's own, and it goes by class alone, not by what your character has learned. To show a different picture for an attack, open the Context tab of Standard's window, press the attack, then the picture:
+
+| Class | Past melee, up to (yards) |
+| --- | --- |
+| Warrior | charge 25, throw 30 |
+| Rogue | throw 30 |
+| Paladin | judgement 10 |
+| Hunter | shoot 35, snipe 45 |
+| Mage | instant 20, bolt or wand 30, nuke 35 |
+| Shaman, warlock, priest, druid | instant 20, bolt or wand 30 |
+
 ## Installation
 
 ### Windows
 
 1. Download [Standard.zip](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip) from the [latest release](https://github.com/boydbuchanan/Standard/releases/latest).
-2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have a `Standard` and a `StandardBags` folder there.
+2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have `Standard`, `StandardBags` and `StandardContext` folders there.
 3. Restart the game.
 
 ### Steam Machine, Steam Deck and Linux
@@ -78,7 +100,7 @@ curl -L https://github.com/boydbuchanan/Standard/releases/latest/download/Standa
 bash install-standard.sh
 ```
 
-The script searches your home folder and mounted drives for the game, asks which one if it finds several, and installs both addons.
+The script searches your home folder and mounted drives for the game, asks which one if it finds several, and installs the addons.
 
 To update, run `update-standard.sh`, kept in the same folder. If you download [Standard-linux.tar.gz](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard-linux.tar.gz) in a browser and extract it, both scripts can be run by clicking them; choose **Run in Konsole** to see what they do.
 
@@ -108,7 +130,7 @@ On first login Standard sets its own key bindings, controller settings and scree
 | Y              | 6         |         | Inspect                                    |
 | B              | 7, Esc    |         | Cancel                                     |
 | A              | 8, Space  |         | Jump                                       |
-| Left shoulder  | 9         | Back    | Target a friend                            |
+| Left shoulder  | 9         | Back    | Target a friend; in a group, you then your party |
 | Right shoulder | 0         | Forward | Target an enemy                            |
 | Left trigger   | Shift     |         | Second action bar                          |
 | Right trigger  | Alt       |         | Third action bar                           |

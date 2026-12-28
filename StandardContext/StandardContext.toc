@@ -1,0 +1,13 @@
+## Interface: 16001
+## Title: Standard Context
+## Notes: What is near you: this region's quests, closest first, and a button for the quest's item. Tells how far off each enemy is on its nameplate, and marks the ones a quest needs.
+## Version: 0.4
+## IconTexture: Interface\GossipFrame\AvailableQuestIcon
+## Category: Quests
+## Dependencies: Standard
+## OptionalDeps: Blizzard_ObjectiveTracker
+## SavedVariablesPerCharacter: StandardContextDB
+## DefaultState: enabled
+
+Context.lua
+Nameplates.lua
