@@ -6,8 +6,8 @@
 --   * A direction uses the square that way, as you let go: D-pad, arrows or 1-4. For a corner,
 --     hold two directions and let go. A trigger still held changes nothing.
 --   * B, Escape or the Cancel key closes it.
---   * Menus: the game's menus on Start (Start again is the Game Menu); consumables for everyone; and
---     each class's own. A menu with nothing in the middle has a cancel there.
+--   * Menus: the game's menus on Start (Start again is the Game Menu); consumables and emotes for
+--     everyone; and each class's own. A menu with nothing in the middle has a cancel there.
 --   * The shoulders with a trigger are for class actions only (see classLayout): a menu, or a single
 --     spell that is used often enough to have a shoulder to itself (a stance, a form, an aura).
 --   * A spell group is a menu of spells that share a cooldown or a mechanic (banes, curses, demons,
@@ -600,6 +600,8 @@ local function menuPages()
           [7] = menuSquare(GUILD), [8] = menuSquare(QUESTS), [9] = menuSquare(FINDER) },
         { [1] = menuSquare(GROUP), [2] = menuSquare(SOCIAL), [3] = menuSquare(MOVE),
           [4] = menuSquare(COLLECTIONS), [5] = game, [6] = menuSquare(SHOP),
+          [7] = { type = "macro", value = "/click StandardTrackButton", label = "Tracking",
+              icon = "Interface\\Icons\\Ability_Tracking" },
           [8] = { type = "macro", value = "/click StandardMarkerButton", label = "Target icons",
               icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" } },
     }
@@ -618,6 +620,29 @@ local function markerPages()
     for square, n in pairs(ICON_AT) do
         page[square] = { type = "macro", value = "/tm " .. n, label = ICON_NAMES[n],
             icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. n }
+    end
+    return { page }
+end
+
+-- Emotes ------------------------------------------------------------------------
+
+-- Sitting is down: the triggers and down open the menu, and down again sits you.
+local EMOTE_LIST = {
+    [1] = { "Thank", "/thank", "Spell_Holy_PrayerOfHealing" },
+    [2] = { "Wave", "/wave", "Spell_Holy_LayOnHands" },
+    [3] = { "Laugh", "/laugh", "Spell_Shadow_Charm" },
+    [4] = { "Dance", "/dance", "INV_Misc_Drum_01" },
+    [6] = { "Cheer", "/cheer", "Ability_Warrior_BattleShout" },
+    [7] = { "Bow", "/bow", "INV_Crown_01" },
+    [8] = { "Sit", "/sit", "INV_Misc_Pelt_Wolf_01" },
+    [9] = { "Sleep", "/sleep", "Spell_Nature_Sleep" },
+}
+
+local function emotePages()
+    local page = {}
+    for square, emote in pairs(EMOTE_LIST) do
+        page[square] = { type = "macro", value = emote[2], label = emote[1],
+            icon = "Interface\\Icons\\" .. emote[3] }
     end
     return { page }
 end
@@ -1045,6 +1070,52 @@ local function totem(element)
     return function() return totemPage(element) end
 end
 
+-- Tracking: whatever this character can track with, from class, race or profession.
+-- The minimap's own list and the hunter's dropdown, then these by number in case either leaves some out:
+-- the hunter's, Sense Undead and Demons, a cat's Track Humanoids, and Find Herbs, Minerals, Treasure
+-- and Fish.
+local TRACKING = { 1494, 19883, 19884, 19885, 19880, 19878, 19882, 19879, 5502, 5500, 5225,
+    2383, 2580, 2481, 43308 }
+
+local function trackingList()
+    local list, seen = {}, {}
+    local function add(entry)
+        if entry and not seen[entry.value] then
+            seen[entry.value] = true
+            entry.label = entry.label:gsub("^Track ", ""):gsub("^Find ", "")
+            list[#list + 1] = entry
+        end
+    end
+    local _, _, slots = GetFlyoutInfo(268)
+    for i = 1, slots or 0 do
+        local spellID, override, known = GetFlyoutSlotInfo(268, i)
+        local id = (override and override ~= 0) and override or spellID
+        local name = known and C_Spell.GetSpellName(id) -- the dropdown's word that it is known is enough
+        if name then
+            add(learned(id)
+                or { type = "spell", value = name, id = id, icon = C_Spell.GetSpellTexture(id), label = name })
+        end
+    end
+    for _, spellID in ipairs(TRACKING) do
+        add(learned(spellID))
+    end
+    for i = 1, C_Minimap.GetNumTrackingTypes() do
+        local info = C_Minimap.GetTrackingInfo(i)
+        if info and info.type == "spell" then
+            add(learned(info.spellID))
+        end
+    end
+    return list
+end
+
+local function trackingPage(n)
+    local list, part = trackingList(), {}
+    for i = 1, #AROUND do
+        part[i] = list[(n - 1) * #AROUND + i]
+    end
+    return spread(part, AROUND)
+end
+
 -- Which menus ----------------------------------------------------------------
 
 -- macro, icon: the macro Actions.lua makes for it. slot: the action button the macro starts on.
@@ -1064,6 +1135,10 @@ local CONSUMABLES = { name = "StandardFoodButton", title = "Consumables",
 local MARKERS = { name = "StandardMarkerButton", title = "Target icons", empty = "none", collect = markerPages,
     fights = true, closesOnFight = true, middle = true, macro = "Target icons",
     icon = "INV_Misc_Bone_HumanSkull_01", group = "menus" }
+
+local EMOTES = { name = "StandardEmoteButton", title = "Emotes", empty = "none", collect = emotePages,
+    fights = true, closesOnFight = true, macro = "Emotes", icon = "INV_Misc_Drum_01", group = "menus",
+    slot = "MultiBarRightButton4", where = "LT + RT + D-pad down  (Shift+Alt+4)" }
 
 -- The six shoulder spots, in the order classLayout gives them out.
 local SPOTS = {
@@ -1090,6 +1165,27 @@ local function singles(page)
         end
     end
     return list
+end
+
+-- Everyone's, on the second page of Start. A hunter has more than a page of it, and a shoulder for it.
+local function trackingMenu(class)
+    local menu = { name = "StandardTrackButton", title = "Tracking", empty = "nothing to track with",
+        collect = pagesOf(function() return trackingPage(1) end), fights = true, macro = "Tracking",
+        icon = "Ability_Tracking", group = "menus" }
+    if class == "HUNTER" then
+        local first, second = function() return trackingPage(1) end, function() return trackingPage(2) end
+        menu.titles, menu.empties = { "Tracking", "More tracking" }, { "nothing to track with", "no more" }
+        menu.tabs, menu.plainTurns = { "Ability_Tracking", "INV_Misc_Spyglass_03" }, true
+        menu.collect, menu.group = pagesOf(first, second), "class"
+        menu.rows = function()
+            local out = { { lead = menu, items = singles(first()) } }
+            if next(second()) then
+                out[2] = { items = singles(second()), tray = true }
+            end
+            return out
+        end
+    end
+    return menu
 end
 
 -- A page with words its title already says taken off the name under each square ("Curse of
@@ -1233,7 +1329,7 @@ local function classLayout(class)
         return { skills, orders,
             spellGroup("StandardAspectButton", "Aspects", "Spell_Nature_RavenForm", flyout(253),
                 "^Aspect of the "),
-            [5] = spellGroup("StandardTrackButton", "Tracking", "Ability_Tracking", flyout(268), "^Track ") }
+            [5] = trackingMenu(class) }
     elseif class == "ROGUE" then
         return { poisonMenu(HANDS[1]), poisonMenu(HANDS[2]) }
     elseif class == "PRIEST" then
@@ -1343,7 +1439,10 @@ local made = {}
 
 local function build()
     local _, class = UnitClass("player")
-    local wanted = { START, CONSUMABLES, MARKERS }
+    local wanted = { START, CONSUMABLES, MARKERS, EMOTES }
+    if class ~= "HUNTER" then
+        wanted[#wanted + 1] = trackingMenu(class) -- a hunter's is among the class's, on a shoulder
+    end
     local menus, alone = classButtons(class)
     for _, menu in ipairs(menus) do
         wanted[#wanted + 1] = menu

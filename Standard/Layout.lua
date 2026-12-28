@@ -1,13 +1,13 @@
 -- Standard: the screen layouts everyone gets: Action Pads, Action Bars, and Action Bars in Active.
 -- Arranged by hand in Edit Mode, then tidied: things a hair off centre or level are put there, the
--- class bars share one spot, the target is level with you and the same size, and your buffs stand on
--- your frame in all three. Only the saved Edit Mode layouts are written; the game does all the moving.
+-- class bars share one spot, and you (at the top, buffs under you) and your target are level and the
+-- same size in all three. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 7 -- raise this when a layout changes, and it is written again
+local VERSION = 8 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
@@ -16,11 +16,11 @@ local COMMON = { -- the same in all three, unless one says otherwise below
     { 0, 6, "TOP", "CENTER", 0, 0, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 7, "TOP", "CENTER", 0, -50, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 8, "TOP", "CENTER", 0, -100, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-    { 1, nil, "TOPRIGHT", "BOTTOMRIGHT", -24, 11, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1 } },
+    { 1, nil, "LEFT", "LEFT", 126.2, 97.3, set = { [0] = 0, [1] = 0, [2] = 1 } }, -- cast bar
     { 2, nil, "TOPRIGHT", "TOPRIGHT", 0, 0, default = true, set = { [0] = 0, [1] = 0, [2] = 5, [3] = 5 } },
-    { 3, 1, "TOPLEFT", "TOPLEFT", 128, -174, set = { [1] = 1, [16] = 0 } },
-    { 3, 2, "TOPRIGHT", "TOPRIGHT", -258, -174, set = { [2] = 0, [16] = 0 } }, -- level with you
-    { 3, 3, "TOPRIGHT", "TOPRIGHT", -308, -106, set = { [2] = 0, [3] = 0, [16] = 0 } },
+    { 3, 1, "TOPLEFT", "TOPLEFT", 99.7, 17.6, set = { [1] = 0, [16] = 2 } }, -- you, at the top
+    { 3, 2, "TOP", "TOP", 220.4, 17.6, set = { [2] = 0, [16] = 2 } }, -- the target, level with you
+    { 3, 3, "TOP", "TOP", 43.5, 11, set = { [2] = 0, [3] = 0, [16] = 0 } },
     { 3, 4, "TOPLEFT", "TOPLEFT", 0, -184, set = { [4] = 0, [5] = 0, [6] = 0, [10] = 26, [11] = 8, [12] = 0, [14] = 1, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
     { 3, 5, "TOPLEFT", "TOPRIGHT", 0, -5, to = "CompactRaidFrameManager", default = true, set = { [9] = 0, [10] = 26, [11] = 8, [12] = 0, [13] = 0, [14] = 0, [15] = 5, [16] = 0, [18] = 0, [19] = 5, [20] = 1, [21] = 5, [22] = 5 } },
     { 3, 6, "RIGHT", "RIGHT", 0, 0, default = true, set = { [3] = 0, [7] = 1, [16] = 0 } },
@@ -28,14 +28,14 @@ local COMMON = { -- the same in all three, unless one says otherwise below
     { 3, 8, "BOTTOMLEFT", "BOTTOMRIGHT", 0, -6, to = "PetActionBar", set = { [16] = 0 } }, -- beside its bar
     { 4, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
     { 5, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
-    { 6, 1, "BOTTOMLEFT", "TOPLEFT", 20, -12, to = "PlayerFrame", set = { [0] = 0, [1] = 1, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } },
-    { 6, 2, "TOPRIGHT", "TOPRIGHT", -276, 0, set = { [0] = 0, [1] = 0, [2] = 0, [4] = 8, [5] = 5, [6] = 5, [10] = 1 } },
+    { 6, 1, "TOPLEFT", "TOPLEFT", 141.5, -72.1, set = { [0] = 0, [1] = 0, [2] = 1, [3] = 8, [5] = 5, [6] = 5 } }, -- buffs, under you
+    { 6, 2, "TOP", "TOP", 183.2, -144.2, set = { [0] = 0, [1] = 0, [2] = 0, [4] = 8, [5] = 5, [6] = 5, [10] = 1 } },
     { 6, 3, "TOP", "TOP", 0, -25, default = true, set = { [0] = 0, [1] = 0, [2] = 1, [3] = 11, [5] = 5, [6] = 5, [8] = 0, [9] = 1 } },
     { 7, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
     { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 34, 153.8, set = { [0] = 5, [1] = 0, [2] = 3, [3] = 0 } },
     { 9, nil, "BOTTOM", "BOTTOM", 0, -4, default = true },
     { 10, nil, "TOPLEFT", "TOPLEFT", 16, -116, default = true },
-    { 11, nil, "TOP", "TOP", 0, 0 },
+    { 11, nil, "CENTER", "CENTER", 175.8, 89.2 }, -- tooltips
     { 12, nil, "TOPRIGHT", "TOPRIGHT", -110, -275, default = true, set = { [0] = 40, [1] = 0, [2] = 0 } },
     { 13, nil, "LEFT", "LEFT", 154, -38, set = { [0] = 0, [1] = 0, [2] = 6 } },
     { 14, nil, "BOTTOMLEFT", "BOTTOMRIGHT", 7, -4, to = "MicroMenuContainer", default = true, set = { [0] = 0, [1] = 0, [2] = 5 } },
@@ -77,9 +77,6 @@ local KINDS = {
         { 29, 1, "TOP", "TOP", -831.5, -282, set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
         { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerMainHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
         { 29, 3, "TOPRIGHT", "BOTTOMRIGHT", 0, -4, to = "SwingTimerOffHandFrame", set = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 } },
-        { 3, 1, "TOPLEFT", "TOPLEFT", 104, -168, set = { [1] = 1, [16] = 0 } },
-        { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 0 } },
-        { 3, 3, "BOTTOMRIGHT", "BOTTOMLEFT", 31.5, 4, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
         { 3, 8, "BOTTOM", "BOTTOM", -262, 116, set = { [16] = 0 } }, -- the pet frame
         { 14, nil, "BOTTOMRIGHT", "TOPRIGHT", 0.3, 3.7, to = "MultiBarBottomRight", set = { [0] = 0, [1] = 0, [2] = 2 } }, -- bag bar
     },
@@ -121,9 +118,6 @@ local ACTIVE = {
     { 29, 1, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = "SwingTimerRangedFrame", set = SWING },
     { 29, 2, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = "SwingTimerRangedFrame", set = SWING },
     { 29, 3, "TOPLEFT", "TOPLEFT", 124, -308.6, set = SWING },
-    { 3, 1, "TOPLEFT", "TOPLEFT", 104, -168, set = { [1] = 1, [16] = 2 } },
-    { 3, 2, "TOPRIGHT", "TOPLEFT", 16, -168, to = "MinimapCluster", set = { [2] = 0, [16] = 2 } },
-    { 3, 3, "BOTTOMLEFT", "TOPLEFT", 4.5, -26, to = "TargetFrame", set = { [2] = 0, [3] = 0, [16] = 0 } },
     { 3, 8, "BOTTOMRIGHT", "TOPRIGHT", 4, -2, to = "MainActionBar", set = { [16] = 0 } },
     { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 33.4, 125.9, set = { [0] = 4, [1] = 33, [2] = 1, [3] = 20 } },
     { 14, nil, "BOTTOMRIGHT", "TOPRIGHT", 0.2, 3.8, to = "MainStatusTrackingBarContainer", set = { [0] = 0, [1] = 0, [2] = 3 } },

@@ -95,7 +95,14 @@ function CreateFrame(kind, name, parent, template)
         self.shown = true
         if not was then self:Fire("OnShow") end
     end
-    function f:Hide() self.shown = false end
+    function f:Hide()
+        local was = self.shown
+        self.shown = false
+        if was then
+            if self.scripts.OnHide then self.scripts.OnHide(self) end
+            self:Fire("OnHide")
+        end
+    end
     function f:SetShown(v) if v then self:Show() else self:Hide() end end
     function f:CreateTexture() local t = widget() self.textures[#self.textures + 1] = t return t end
     function f:CreateFontString() local t = widget() self.strings[#self.strings + 1] = t return t end
@@ -162,6 +169,8 @@ function IsAltKeyDown() return alt end
 UIErrorsFrame = { AddMessage = function(self, text) self.last = text end }
 -- As Bars.lua has it: bar 2 is the left trigger's, and A on its own is Jump.
 function Standard.BarsOn() return true end
+placed = {}
+function Standard.SetPlacing(on) placed[#placed + 1] = on end
 function Standard.BindTarget(layer, key)
     if key == "PAD1" and layer == 1 then return nil, "A is Jump. Pick another." end
     local n = ({ PADDUP = 2, ["2"] = 2, PAD1 = 8 })[key]
@@ -212,6 +221,9 @@ flyouts = { [269] = stances,
             -- The game lists a higher rank first here.
             [270] = { { 10301, 0, true }, { 7294, 0, true }, { 465, 0, true } } }
 function GetFlyoutInfo(id) return "list", "", #(flyouts[id] or {}) end
+minimapTracking = {}
+C_Minimap = { GetNumTrackingTypes = function() return #minimapTracking end,
+    GetTrackingInfo = function(i) return minimapTracking[i] end }
 function GetFlyoutSlotInfo(id, i) return unpack(flyouts[id][i]) end
 
 -- Macros, the cursor and the action bars.
@@ -447,9 +459,10 @@ def cancel_icon(name):
 
 cancel_icon("Early")  # asked before the menu exists
 fire("PLAYER_ENTERING_WORLD")
-check("everyone gets the menus on Start and consumables",
+check("everyone gets the menus on Start, consumables, emotes and tracking",
       [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton"])
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton",
+          "StandardTrackButton"])
 cancel_icon("Late")
 menu = g.named["StandardFoodButtonMenu"]
 cells = {i: g.named[f"StandardFoodButtonCell{i}"] for i in range(1, 28)}
@@ -795,7 +808,7 @@ second = {i: g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"] 
           if g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"]}
 check("social, group, moving actions, collections, shop and target icons are on the second tab",
       second == {1: "/click StandardSelfButton", 2: "/click QuickJoinToastButton", 3: "/click StandardEditBarsButton",
-                 4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton", 8: "/click StandardMarkerButton"}
+                 4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton", 7: "/click StandardTrackButton", 8: "/click StandardMarkerButton"}
       and start_menu.attributes["page"] == 2)
 markers = {i: g.named[f"StandardMarkerButtonCell{i}"].attributes["macrotext"] for i in range(1, 10)}
 check("target icons: skull up, cross left, square right, moon down, and none in the middle",
@@ -909,7 +922,7 @@ lua.execute('bar[MultiBarBottomLeftButton9.action] = { "spell", 686 } '
 login(g)
 check("a warlock gets pet skills, orders, banes, curses, demons, stones, and buffs with no spot",
       [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardPetButton", "StandardOrdersButton",
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton", "StandardTrackButton", "StandardPetButton", "StandardOrdersButton",
           "StandardBaneButton", "StandardCurseButton", "StandardDemonButton", "StandardStoneButton",
           "StandardClassBuffButton"])
 check("skills, orders, banes, curses, demons and stones on the six shoulder spots",
@@ -1027,6 +1040,15 @@ check("aspects are a menu of their own on RT + LB, not a page of pet skills",
 check("tracking is on LT + RT + LB, without the Track",
       shoulders(g) == ["Pet", "Orders", "Aspect", None, "Track", None]
       and g.named["StandardTrackButtonCell2"].name.value == "Beasts")
+lua.execute("""
+tracked = {}
+for _, row in ipairs(Standard.ClassRows()) do
+    for _, item in ipairs(row.items) do
+        if row.lead and row.lead.name == "StandardTrackButton" then tracked[#tracked + 1] = item.title end
+    end
+end
+""")
+check("and has its own row on the Class tab", list(g.tracked.values()) == ["Beasts"])
 pet_menu = g.named["StandardPetButtonMenu"]
 g.click("StandardPetButton", "LeftButton", False)
 check("with the trigger held the shoulders are not the menu's, so the same button still closes it",
@@ -1113,7 +1135,7 @@ g.CreateMacro("Totems", 1, "/click StandardTotemButton", False)
 lua.execute('bar[MultiBarBottomLeftButton9.action] = { "macro", 1 }')
 login(g)
 check("a shaman gets a menu for each element, weapon buffs and buffs", [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEarthButton", "StandardFireButton",
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton", "StandardTrackButton", "StandardEarthButton", "StandardFireButton",
           "StandardWaterButton", "StandardAirButton", "StandardBuffButton", "StandardClassBuffButton"])
 check("earth, fire, water, air, weapon buffs and buffs on their shoulders",
       shoulders(g) == ["Earth", "Fire", "Water", "Air", "Buff", "ClassBuff"])
@@ -1145,7 +1167,7 @@ lua, g = world("WARRIOR")
 lua.execute('learnt = { ["Battle Stance"] = 2457, ["Defensive Stance"] = 71 }')
 login(g)
 check("a warrior gets buffs, and the stances menu with no spot", [m.name for m in g.Standard.menus.values()]
-      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardClassBuffButton",
+      == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton", "StandardTrackButton", "StandardClassBuffButton",
           "StandardStanceButton"])
 check("each stance learned has its own shoulder, and buffs RT + RB",
       shoulders(g) == ["/cast Battle Stance", "/cast Defensive Stance", None, "ClassBuff", None, None])
@@ -1176,7 +1198,7 @@ for row in rows:
 check("the window lists every button of ours", window.shown is True and titles ==
       ["Consumables", "Food", "Water", "Bandage", "Health pot", "Mana pot",
        "Attack", "Jump", "Bomb",
-       "Menus", "Target icons", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
+       "Menus", "Target icons", "Emotes", "Tracking", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
        "Group finder", "Collections", "Shop", "Bags", "Social", "Loot and group", "Move actions",
        "Buffs", "Stances", "Battle", "Defensive", "Berserker"])
 
@@ -1189,7 +1211,7 @@ def place_of(name):
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
 check("every window has its X, drawn above the game's border (500) and title bar (510)",
-      len(closes) == 6 and all(f.level > 510 for f in closes))
+      len(closes) == 8 and all(f.level > 510 for f in closes))
 
 
 check("the consumables are one row of the same grid, above the rest",
@@ -1232,9 +1254,6 @@ lua.execute("cursor = nil saved = {} for k, v in pairs(bar) do saved[k] = v end 
 food = rows[titles.index("Food")]
 food.scripts.OnClick(food)
 prompt = g.named["StandardBindPrompt"]
-check("a press on a square asks which button, and picks nothing up", prompt.shown is True and g.cursor is None)
-check("while it asks, the presses are its own",
-      prompt.keyboard is True and prompt.pad is True and prompt.propagate is False)
 
 
 def down(key):
@@ -1245,43 +1264,86 @@ def up(key):
     prompt.scripts.OnGamePadButtonUp(prompt, key)
 
 
-def noted():
-    return [t.value for f in g.frames.values() for t in f.strings.values() if t.value and "Pick another" in t.value]
+def tap_key(key):
+    down(key)
+    up(key)
 
 
-down("PAD1")
-up("PAD1")
-check("a button that is taken says so and waits for another", prompt.shown is True and len(noted()) == 1)
+def held_name():
+    return prompt.square.name.value
+
+
+def said(part):
+    return any(t.value and part in t.value for f in g.frames.values() for t in f.strings.values())
+
+
+check("a press on a square puts it in the window's hand, and shows it",
+      prompt.shown is True and g.cursor[1] == "macro" and held_name() == "Food")
+check("while it is up, the presses are its own",
+      prompt.keyboard is True and prompt.pad is True and prompt.propagate is False)
+check("and every bar is shown", g.placed[len(g.placed)] is True)
+tap_key("PAD1")
+check("a button that is taken says so and waits for another", prompt.shown is True and said("Pick another"))
 down("PADLTRIGGER")
 down("PADDUP")
 check("nothing happens until the button is let go",
       prompt.shown is True and g.bar[g.MultiBarBottomLeftButton2.action] is None)
 up("PADDUP")
 up("PADLTRIGGER")
-check("LT and D-pad up puts it on the left trigger's bar",
+check("LT and D-pad up puts it on the left trigger's bar, and on an empty one that is that",
       prompt.shown is False and on_bar(g, "MultiBarBottomLeftButton2").startswith("#showtooltip"))
 check("and says so on screen", "LT + D-pad up" in g.UIErrorsFrame.last and g.cursor is None)
+check("the bars go back to how they were", g.placed[len(g.placed)] is False)
 food.scripts.OnClick(food)
-down("PAD2")
-up("PAD2")
+tap_key("PAD2")
 check("B cancels", prompt.shown is False and g.cursor is None)
 lua.execute("shift = true")
 stances = rows[titles.index("Stances")]
 stances.scripts.OnClick(stances)
 prompt.scripts.OnKeyDown(prompt, "2")
 prompt.scripts.OnKeyUp(prompt, "2")
+check("the keyboard does the same, and what was there comes into the hand",
+      prompt.shown is True and on_bar(g, "MultiBarBottomLeftButton2") == "/click StandardStanceButton"
+      and held_name() == "Food" and g.cursor[1] == "macro")
 lua.execute("shift = false")
-check("the keyboard does the same, and what was there is moved, not lost",
-      on_bar(g, "MultiBarBottomLeftButton2") == "/click StandardStanceButton"
-      and "What was there is now on" in g.UIErrorsFrame.last and g.cursor is None)
+tap_key("PAD2")
+check("B then puts it back where it was",
+      prompt.shown is True and on_bar(g, "MultiBarBottomLeftButton2").startswith("#showtooltip")
+      and g.cursor is None)
+tap_key("PAD2")
+check("and B again closes", prompt.shown is False)
+stances.scripts.OnClick(stances)
+lua.execute("shift = true")
+tap_key("PADDUP")
+lua.execute("shift = false")
+tap_key("PAD3")
+check("X throws away what is in hand, which ends it",
+      prompt.shown is False and g.cursor is None
+      and on_bar(g, "MultiBarBottomLeftButton2") == "/click StandardStanceButton")
 food.scripts.OnClick(food)
 event(g, "PLAYER_REGEN_DISABLED")
-check("a fight shuts it, so the buttons are yours", prompt.shown is False)
+check("a fight shuts it, so the buttons are yours", prompt.shown is False and g.cursor is None)
 g.Standard.commands.actions()
 food.scripts.OnClick(food)
 g.Standard.commands.actions()
 window.Fire(window, "OnHide")
 check("as does shutting the window", prompt.shown is False)
+
+# Moving what is already there: the same window, with an empty hand.
+g.Standard.commands.move()
+check("moving actions starts with an empty hand", prompt.shown is True and held_name() == "" and g.cursor is None)
+lua.execute("shift = true")
+tap_key("PADDUP")
+check("a button's press picks up what is on it",
+      held_name() == "Stances" and g.bar[g.MultiBarBottomLeftButton2.action] is None)
+tap_key("PADDUP")
+check("and puts it down again", held_name() == "" and on_bar(g, "MultiBarBottomLeftButton2")
+      == "/click StandardStanceButton" and prompt.shown is True)
+tap_key("PADDUP")
+prompt.Hide(prompt)
+check("closing it with something in hand puts that back",
+      on_bar(g, "MultiBarBottomLeftButton2") == "/click StandardStanceButton" and g.cursor is None)
+lua.execute("shift = false")
 g.Standard.commands.actions()
 lua.execute("bar, macros, cursor = saved, {}, nil") # leave the bars as they were
 sheets = [f for f in g.frames.values()
@@ -1569,55 +1631,18 @@ event(g, "PLAYER_ENTERING_WORLD")
 check("only once: what you put there afterwards is left", on_bar(g, "MultiBarRightButton9")
       == "/click TalentMicroButton")
 
-# New spells and ranks go onto the bars.
-lua, g = world("MAGE")
+# Tracking is for whoever can track: a miner and herbalist who is no hunter, a paladin.
+lua, g = world("PALADIN")
+lua.execute('local names, of = { [2383] = "Find Herbs", [2580] = "Find Minerals", [5502] = "Sense Undead", '
+            '[9001] = "Find Something New" }, C_Spell.GetSpellName '
+            'function C_Spell.GetSpellName(id) return names[id] or of(id) end '
+            'learnt = { ["Find Herbs"] = 2383, ["Sense Undead"] = 5502, ["Find Something New"] = 9001 } '
+            'minimapTracking = { { type = "spell", spellID = 9001 }, { type = "other" } }')
 login(g)
-lua.execute("""
-local NEW = { [900001] = "Frostbolt", [900002] = "Frostbolt", [900003] = "Fire Blast", [900004] = "Cold Snap",
-    [900005] = "Fire Blast", [900006] = "Shatter" }
-local nameOf = C_Spell.GetSpellName
-function C_Spell.GetSpellName(id) return NEW[id] or nameOf(id) end
-RANKS = { [900001] = 1, [900002] = 2, [900003] = 1, [900005] = 2 }
-function C_Spell.GetSpellSubtext(id) return RANKS[id] and ("Rank " .. RANKS[id]) or "" end
-function C_Spell.IsSpellPassive(id) return id == 900006 end
-function GetActionInfo(slot) local a = bar[slot] if a then return a[1], a[2] end end
-for slot = 1, 180 do bar[slot] = nil end
-bar[5], bar[30] = { "spell", 900001 }, { "spell", 900001 }
-""")
-
-
-def learn(spell):
-    event(g, "LEARNED_SPELL_IN_SKILL_LINE", spell)
-
-
-def where(spell):
-    return [s for s in range(1, 181) if g.bar[s] is not None and g.bar[s][1] == "spell" and g.bar[s][2] == spell]
-
-
-learn(900002)
-check("a new rank takes the old one's buttons", where(900002) == [5, 30] and where(900001) == [] and g.cursor is None)
-learn(900003)
-check("a spell learned for the first time goes on a free button", len(where(900003)) == 1 and g.cursor is None)
-g.inCombat = True
-learn(900005)
-check("in a fight nothing moves", len(where(900003)) == 1 and where(900005) == [])
-g.inCombat = False
-event(g, "PLAYER_REGEN_ENABLED")
-check("it is done after", len(where(900005)) == 1 and where(900003) == [])
-learn(900006)
-check("a passive spell is left alone", where(900006) == [])
-lua.execute("for slot = 1, 180 do bar[slot] = nil end")
-learn(900002)
-check("a later rank of something you took off your bars stays off", where(900002) == [])
-
-# Moving actions.
-g.Standard.commands.move()
-editor = g.named["StandardEditBars"]
-check("a window for moving actions, closed by Escape too",
-      editor.shown is True and "StandardEditBars" in list(g.UISpecialFrames.values()))
-lua.execute('bar[5] = { "spell", 900004 } PickupAction(5) Standard.editFrom = 5')
-editor.scripts.OnHide(editor)
-check("closing it with an action in hand puts the action back", where(900004) == [5] and g.cursor is None)
+check("every class gets tracking, with what it has learnt, the game's own list too",
+      squares(g, "StandardTrackButton")
+      == {2: "Track Beasts", 4: "Find Something New", 6: "Sense Undead", 8: "Find Herbs"}
+      and g.named["StandardTrackButtonCell8"].name.value == "Herbs")
 
 print()
 if failures:

@@ -2,6 +2,7 @@
 --   * Tabs down the side: Bags, Recovery, Buffs, Reagents. The window keeps its size from tab to tab,
 --     and all but Bags put their name in the title bar.
 --   * Your equipped bags in a row at the bottom right, with the room left in each (arrows in a quiver).
+--     A picks one up and puts it down; Y (or a right click) takes it off, emptying it first.
 --   * A quiver, a profession bag or the bag in the reagent slot gets a part of its own, under its name.
 --   * The locked slots are put away, and the green + sits by your money.
 --   * A button by the sort button offers the cheapest junk, stack and reagent, to delete. At a vendor
@@ -297,6 +298,105 @@ local function takeOrPut(bag)
     end
 end
 
+local function equipped(bag)
+    return bag > 0 and GetInventoryItemID("player", inventorySlot(bag)) or nil
+end
+
+-- Empty slots that take anything, outside this bag.
+local function freeSlots(but)
+    local list = {}
+    for bag = 0, NUM_BAG_FRAMES or 4 do
+        if bag ~= but and not special(bag) then
+            for slot = 1, C_Container.GetContainerNumSlots(bag) do
+                if not C_Container.GetContainerItemID(bag, slot) then
+                    list[#list + 1] = { bag, slot }
+                end
+            end
+        end
+    end
+    return list
+end
+
+local function holds(bag)
+    local list = {}
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+        if C_Container.GetContainerItemID(bag, slot) then
+            list[#list + 1] = slot
+        end
+    end
+    return list
+end
+
+-- A bag can only come off empty, so what is in it goes into the others first. The moves take a moment
+-- each to happen, so the bag is looked at again until it is empty.
+local leaving -- { bag, to = the slot kept for the bag itself, tries }
+
+local function takeOff()
+    if not leaving then
+        return
+    end
+    local bag, to = leaving.bag, leaving.to
+    leaving.tries = leaving.tries + 1
+    if InCombatLockdown() or CursorHasItem() or leaving.tries > 20 or not equipped(bag) then
+        leaving = nil
+        say("The bag could not be taken off.")
+        return
+    end
+    local items = holds(bag)
+    if not items[1] then
+        PickupBagFromSlot(inventorySlot(bag))
+        C_Container.PickupContainerItem(to[1], to[2])
+        leaving = nil
+        return
+    end
+    local free, at = freeSlots(bag), 1
+    for _, slot in ipairs(items) do
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        while free[at] and free[at][1] == to[1] and free[at][2] == to[2] do
+            at = at + 1
+        end
+        if info and not info.isLocked and free[at] then
+            C_Container.PickupContainerItem(bag, slot)
+            C_Container.PickupContainerItem(free[at][1], free[at][2])
+            at = at + 1
+        end
+    end
+    C_Timer.After(0.3, takeOff)
+end
+
+local function unequip(bag)
+    if InCombatLockdown() or CursorHasItem() or leaving or not equipped(bag) then
+        return
+    end
+    local need, free = #holds(bag) + 1, freeSlots(bag)
+    if #free < need then
+        say("Not enough room: " .. (need - #free) .. " more empty slots are needed.")
+        return
+    end
+    leaving = { bag = bag, to = free[#free], tries = 0 }
+    takeOff()
+end
+
+-- What Y, or a right click, offers on a bag slot: nothing on the backpack or an empty slot.
+local function bagMenu(bag)
+    if not equipped(bag) or CursorHasItem() or InCombatLockdown() then
+        return nil
+    end
+    return function(root)
+        root:CreateTitle(C_Container.GetBagName(bag) or "Bag")
+        root:CreateButton("Unequip", function() unequip(bag) end)
+        root:CreateButton("Move", function() PickupBagFromSlot(inventorySlot(bag)) end)
+        -- A profession bag may belong in the reagent slot; the game says if not.
+        local reagent = reagentBag()
+        if reagent and bag ~= reagent and special(bag) and not isQuiver(bag) and not equipped(reagent) then
+            root:CreateButton("Move to the reagent slot", function()
+                PickupBagFromSlot(inventorySlot(bag))
+                PutItemInBag(inventorySlot(reagent))
+            end)
+        end
+    end
+end
+
 local function newSlot(bag)
     local button = CreateFrame("Button", "StandardBagsSlot" .. bag, page)
     button:SetSize(SIZE, SIZE)
@@ -310,7 +410,22 @@ local function newSlot(bag)
     button.count:SetPoint("BOTTOMRIGHT", -1, 2)
     button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     button:RegisterForDrag("LeftButton")
-    button:SetScript("OnClick", function() takeOrPut(bag) end)
+    button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    button.standardWord = function() -- what A does, for Standard's button bar
+        if CursorHasItem() then
+            return "Put down"
+        end
+        return equipped(bag) and "Pick up" or nil
+    end
+    button.standardMenu = function() return bagMenu(bag) end
+    button:SetScript("OnClick", function(self, mouse)
+        local offers = mouse == "RightButton" and bagMenu(bag)
+        if offers then
+            MenuUtil.CreateContextMenu(self, function(_, root) offers(root) end)
+        else
+            takeOrPut(bag)
+        end
+    end)
     button:SetScript("OnReceiveDrag", function() takeOrPut(bag) end)
     button:SetScript("OnDragStart", function()
         if bag > 0 then
@@ -340,6 +455,8 @@ local function updateSlots()
             button.icon:SetTexture(GetInventoryItemTexture("player", inventorySlot(bag))
                 or "Interface\\PaperDoll\\UI-PaperDoll-Slot-Bag")
         end
+        -- In hand: greyed, so that it shows without a mouse pointer.
+        button.icon:SetDesaturated(bag > 0 and IsInventoryItemLocked(inventorySlot(bag)) and true or false)
         if isQuiver(bag) then
             button.count:SetText(countIn(bag))
         elseif C_Container.GetContainerNumSlots(bag) > 0 then
@@ -716,6 +833,9 @@ events:SetScript("OnEvent", function(_, event, name)
         return
     elseif event == "ITEM_LOCK_CHANGED" or event == "BAG_UPDATE_COOLDOWN" or event == "INVENTORY_SEARCH_UPDATE" then
         fill() -- the game redraws its own slots for these
+        if event == "ITEM_LOCK_CHANGED" then
+            updateSlots()
+        end
     else
         arrange()
         updateSlots()

@@ -857,12 +857,13 @@ check("on a built-in layout: our own copy is made and chosen, with no reload",
 at = anchors(made)
 check("the four bars are where the clusters go: two at the sides, one over the other in the middle",
       [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 223), (-300, 104), (300, 104), (0, 104)])
-check("player and target are level", at[(3, 1)][4] == at[(3, 2)][4] == -174
-      and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOPRIGHT"))
+check("you are at the top, and the target level with you", at[(3, 1)][4] == at[(3, 2)][4] == 17.6
+      and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOP"))
 def on_you(at, made):
-    """The cast bar under you, your buffs standing on your frame. The pet frame sits where it was put."""
-    return (at[(3, 8)][1] == "UIParent" and at[(1, None)][1] == "PlayerFrame" and at[(6, 1)][:3]
-            == ("BOTTOMLEFT", "PlayerFrame", "TOPLEFT") and settings_of(made, 6, 1)[1] == 1)
+    """Your buffs under you, growing down. The pet frame and cast bar sit where they were put."""
+    return (at[(3, 8)][1] == "UIParent" and at[(1, None)][1] == "UIParent"
+            and at[(6, 1)][:3] == ("TOPLEFT", "UIParent", "TOPLEFT") and at[(6, 1)][4] < at[(3, 1)][4]
+            and settings_of(made, 6, 1)[1] == 0)
 
 
 check("the pet frame, cast bar and buffs are where they were put", on_you(at, made))
@@ -903,7 +904,7 @@ check("Action Bars goes back to Standard, written as the rows were arranged",
       and rows[(0, 1)][:3] == ("TOPLEFT", "MainStatusTrackingBarContainer", "BOTTOMLEFT")
       and settings_of(g.wrote.layouts[3], 0, 1)[1] == 1)
 check("with the same things around you, and the target level with you",
-      on_you(rows, g.wrote.layouts[3]) and rows[(3, 1)][4] == rows[(3, 2)][4] == -168 and rows[(26, 1)] == at[(26, 1)])
+      on_you(rows, g.wrote.layouts[3]) and rows[(3, 1)][4] == rows[(3, 2)][4] == 17.6 and rows[(26, 1)] == at[(26, 1)])
 lua.execute("stored[1].systems[1].anchorInfo.offsetX = 33")  # moved by hand in Edit Mode
 g.wrote, g.activated = None, None
 slash("pads")

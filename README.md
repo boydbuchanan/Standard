@@ -44,8 +44,9 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 - Tips and tutorials close with B.
 - At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains the chosen skill.
 - Press Y on a spell, macro or usable item to put it on a button.
-- New spells go onto a free button, and new ranks replace the old ones on your bars.
-- Move actions around your bars with the controller.
+- Move actions around your bars with the controller: press a button to pick up what is on it, then press where it goes. What was there comes into your hand.
+- Emotes, with Sit straight down: LT + RT + D-pad down, then down again.
+- Tracking for every class: whatever your class, race and professions can find.
 - Social, loot method and target icons are on the second tab of the menu grid.
 - Warlock grimoires you still need are marked at the vendor.
 - Put any of Standard's actions on a button without dragging: pick it, then press the button.
@@ -56,7 +57,7 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 Included. To use another bag addon, turn Standard Bags off in the game's AddOns list.
 
 - The game's bag window, with tabs for Recovery, Buffs and Reagents.
-- Equipped bags, quivers and profession bags shown separately.
+- Equipped bags, quivers and profession bags shown separately. Press Y on a bag to take it off or move it.
 - A delete button that offers your cheapest junk, stack and reagent, to make room. At a vendor it sells the junk instead.
 - Hold a trigger to jump to the buttons above the bags.
 

@@ -137,6 +137,8 @@ function PutItemInBag(inv) moved[#moved + 1] = "put " .. inv cursor = nil end
 function PutItemInBackpack() moved[#moved + 1] = "backpack" cursor = nil end
 function PickupBagFromSlot(inv) moved[#moved + 1] = "pick " .. inv end
 function GetInventoryItemID(_, inv) return equipped[inv] end
+locked = {}
+function IsInventoryItemLocked(inv) return locked[inv] end
 function GetInventoryItemTexture(_, inv) return equipped[inv] and "bagicon" or nil end
 
 popups, tabsSet, addedTab = {}, nil, nil
@@ -315,6 +317,48 @@ lua.execute("named.StandardBagsSlot1.scripts.OnClick()")
 lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot3.scripts.OnClick()")
 lua.execute("cursor = { bag = 0, slot = 1 } named.StandardBagsSlot0.scripts.OnClick()")
 check("a click takes a bag out, or puts in what is held", list(g.moved.values()) == ["pick 31", "put 33", "backpack"])
+
+# Taking a bag off: Y or a right click on its slot. What is in it is moved out first.
+lua.execute("""
+C_Timer = { After = function(_, fn) fn() end }
+MenuUtil = { CreateContextMenu = function(owner, fill) menu = {} fill(owner,
+    { CreateTitle = function() end, CreateButton = function(_, text, fn) menu[text] = fn menu[#menu + 1] = text end })
+end }
+local pickup = C_Container.PickupContainerItem
+function C_Container.PickupContainerItem(bag, slot)
+    if cursor and cursor.bag then -- put down: it moves there
+        items[bag] = items[bag] or {}
+        items[bag][slot], items[cursor.bag][cursor.slot] = items[cursor.bag][cursor.slot], nil
+        cursor = nil
+    elseif cursor then
+        moved[#moved + 1] = cursor.name .. " to " .. bag .. " " .. slot
+        cursor = nil
+    else
+        pickup(bag, slot)
+    end
+end
+local pickBag = PickupBagFromSlot
+function PickupBagFromSlot(inv) pickBag(inv) cursor = { name = "bag " .. inv } end
+moved, kept = {}, items
+items = { [1] = { { 4, 3 }, { 5, 1 } } }
+button = named.StandardBagsSlot1
+button.scripts.OnClick(button, "RightButton")
+""")
+check("a bag slot offers to take the bag off or move it",
+      [g.menu[i] for i in range(1, len(g.menu) + 1)] == ["Unequip", "Move"]
+      and g.button.standardWord() == "Pick up" and g.button.standardMenu() is not None)
+check("the backpack offers nothing", g.named["StandardBagsSlot0"].standardMenu() is None)
+lua.execute('menu.Unequip()')
+check("unequip moves its contents out and then the bag into the others",
+      list(g.moved.values())[0] == "pick 31" and list(g.moved.values())[1].startswith("bag 31 to 0 ")
+      and lua.eval("not items[1][1] and not items[1][2] and cursor == nil"))
+lua.execute("""
+locked[31] = true
+cursor = { name = "held" }
+""")
+check("with something in hand the slot says so", g.button.standardWord() == "Put down"
+      and g.button.standardMenu() is None)
+lua.execute("cursor = nil locked = {} items = kept")
 
 # Deleting: the cheapest junk, the cheapest stack of anything else, the cheapest reagent.
 lua.execute("""

@@ -880,36 +880,20 @@ lua.execute("tipFrame.shown = false")
 tick(1)
 check("and B is Cancel again once it has gone", g.bound("PAD2") is None and hints() == [])
 
-# Moving actions on the bars.
+# A square of ours with its own word for A, and a list of its own on Y.
 lua.execute("""
 HelpTip = nil
-function PickupAction(slot) held = slot picked = slot end
-StandardEditBars = window("StandardEditBars") StandardEditBars.shown = true
-StandardEditBars.CloseButton = button(StandardEditBars, nil, 500, 600)
-done = button(StandardEditBars, "StandardEditBarsDone", 100, 500)
-bars = CreateFrame("Frame")
-one = button(bars, "BarOne", 100, 50) one.action = 1
-two = button(bars, "BarTwo", 150, 50) two.action = 2
-barButtons = { one, two }
-put, held = {}, nil
+slotWindow = window("SlotWindow") UISpecialFrames[#UISpecialFrames + 1] = "SlotWindow"
+asked_menu = 0
+slotButton = button(slotWindow, "SlotButton", 100, 100)
+slotButton.standardWord = function() return "Pick up" end
+slotButton.standardMenu = function() return function() asked_menu = asked_menu + 1 end end
+slotWindow.shown = true
 """)
 tick()
-check("moving actions starts on the bars, all shown", g.asked[len(g.asked)] is True
-      and g.bound("PAD1") == "StandardPlaceButton:LeftButton" and says("Pick up", "a") and says("Clear", "x"))
-hit("StandardPlaceButton")
-check("A picks up", g.held == 1 and g.Standard.editFrom == 1 and says("Put down", "a"))
-press("PADDRIGHT")
-hit("StandardPlaceButton")
-check("and puts down", list(g.put.values()) == [2] and g.held is None)
-hit("StandardItemMove")
-check("X takes it off the bar", g.picked == 2 and g.held is None)
-press("PADDUP")
-check("Done is above", name() == "StandardEditBarsDone")
-lua.execute("held = 9")
-ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_DISABLED")
-check("a fight leaves what is held for the window to put back", g.held == 9)
-ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
-lua.execute("StandardEditBars.shown = false held = nil")
+check("such a square says what A does, and offers More",
+      says("Pick up", "a") and says("More", "y") and g.bound("PAD4") == "StandardItemMore")
+lua.execute("slotWindow.shown = false")
 tick()
 
 print()

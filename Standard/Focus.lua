@@ -5,7 +5,7 @@
 --   * The shoulders (or 9 and 0) turn the window's tabs, if it has any: along the bottom, down the
 --     side or along the top.
 --   * B (or 7) is Escape and closes it. Clicking the Cancel icon closes it too.
---   * Our own window is one of them. Pick something up in it and the glow can reach the action bars:
+--   * Our own window is one of them. Drag something out of it and the glow can reach the action bars:
 --     A puts it on the lit slot.
 --   * In the bags, a trigger held (Shift or Alt) puts the glow on the junk and sort buttons; let go, and
 --     it is back where it was.
@@ -91,7 +91,6 @@ local dismissing                        -- the button B clicks to close a tip
 local ownerOf = {}                      -- the window each button is in
 local order, memory = {}, {}            -- the windows with buttons, and what was last lit in each
 local switched = false                  -- a trigger and a shoulder moved the glow: leave it there
-local editing = false                   -- actions on the bars are being moved
 local shopping = false                  -- a vendor was up at the last look
 local menus = {}                        -- every drop-down and submenu that is up, the newest last
 local newMenu                           -- one that has just opened, for the glow to go into
@@ -190,7 +189,6 @@ local function allWindows()
     end
     add(GameMenuFrame)
     add(SettingsPanel)
-    add(_G.StandardEditBars)
     add(_G.StandardActionsWindow)
     add(LootFrame)
     add(ContainerFrameCombinedBags)
@@ -657,19 +655,10 @@ local function putOnButton(item)
     end
 end
 
--- X: the item is picked up or put down; on a bar being edited, the action comes off.
+-- X: the item is picked up or put down.
 local function moveItem()
-    if not current or InCombatLockdown() then
-        return
-    end
-    if bagGoods(current) then
+    if current and bagGoods(current) and not InCombatLockdown() then
         C_Container.PickupContainerItem(current:GetBagID(), current:GetID())
-    elseif editing and slots[current] then
-        if not GetCursorInfo() then
-            PickupAction(current.action)
-        end
-        ClearCursor()
-        Standard.editFrom = nil
     end
 end
 
@@ -707,6 +696,11 @@ end
 local function itemMenu()
     local button = current
     if not button or InCombatLockdown() or GetCursorInfo() then
+        return
+    end
+    local fill = button.standardMenu and button.standardMenu() -- a square of ours with a list of its own
+    if fill then
+        listBeside(button, fill)
         return
     end
     if not bagGoods(button) then
@@ -813,10 +807,10 @@ end
 -- What A does to what is lit, in a word, or nothing.
 local function wordFor(button)
     if slots[button] then
-        if not editing then
-            return "Put it here"
-        end
-        return GetCursorInfo() and "Put down" or "Pick up"
+        return "Put it here"
+    end
+    if button.standardWord then -- a square of ours that says for itself
+        return button.standardWord()
     end
     if bagGoods(button) then
         if GetCursorInfo() then
@@ -877,8 +871,8 @@ local function hintFor(button)
     if bagGoods(button) and not slots[button] then
         add(GetCursorInfo() and "Put down" or "Move", "x")
         add("More", "y")
-    elseif editing and slots[button] then
-        add("Clear", "x")
+    elseif button.standardMenu and button.standardMenu() then
+        add("More", "y")
     else
         local row, spell = spellOf(button)
         if (row and not spell.isPassive) or macroOf(button) then
@@ -902,7 +896,7 @@ local function hintFor(button)
             break
         end
     end
-    add(editing and "Done" or "Close", "b")
+    add("Close", "b")
     return prompts
 end
 
@@ -954,11 +948,11 @@ end
 
 local function keysAt(button)
     local x, y
-    if slots[button] then
-        x = editing and "StandardItemMove" or nil
-    elseif bagGoods(button) then
+    if bagGoods(button) and not slots[button] then
         x, y = "StandardItemMove", "StandardItemMore"
-    else
+    elseif button.standardMenu and button.standardMenu() then
+        y = "StandardItemMore"
+    elseif not slots[button] then
         local row, spell = spellOf(button)
         if (row and not spell.isPassive) or macroOf(button) then
             y = "StandardItemMore"
@@ -1005,7 +999,7 @@ local function focus(button)
             SetOverrideBindingClick(focusKeys, false, key, target, mouse)
         end
     end
-    showHints(hintFor(button), ownerOf[button] or editing and _G.StandardEditBars or nil)
+    showHints(hintFor(button), ownerOf[button])
 end
 
 -- A trigger and a shoulder: the next window, on what was last lit in it.
@@ -1066,7 +1060,7 @@ local function setPlacing(on)
     placing = on
     Standard.SetPlacing(on) -- Bars.lua
     -- The window for moving actions puts back what is held as it closes, so that is left to it.
-    if not on and not up(_G.StandardActionsWindow) and not up(_G.StandardEditBars) then
+    if not on and not up(_G.StandardActionsWindow) and not up(_G.StandardBindPrompt) then
         ClearCursor()
     end
 end
@@ -1179,7 +1173,7 @@ local function release()
     lastSquare = nil -- the bags open again on their first item
     resume = nil
     ownerOf, order, memory = {}, {}, {}
-    switched, editing = false, false
+    switched = false
     setSwitching(false)
     setSwapped(false)
     Standard.focused = nil
@@ -1246,9 +1240,6 @@ local function build()
         end
         if GetCursorInfo() then
             PlaceAction(current.action) -- what was there, if anything, is now picked up
-        elseif editing then
-            PickupAction(current.action)
-            Standard.editFrom = current.action -- where it goes back if nothing else is chosen
         end
         focus(current) -- the bar says what a press does now
     end)
@@ -1278,7 +1269,6 @@ local function scan(windows)
     local found, isTab = {}, {}
     local turns, at
     ownerOf, order = {}, {}
-    editing = up(_G.StandardEditBars)
     local shop = shopOpen()
     local fresh = shop and not shopping -- a vendor just come up: start on selling the junk
     shopping = shop
@@ -1323,16 +1313,13 @@ local function scan(windows)
             content[#content + 1] = button
         end
     end
-    setPlacing(editing or (up(_G.StandardActionsWindow) and GetCursorInfo() ~= nil))
+    setPlacing(up(_G.StandardActionsWindow) and GetCursorInfo() ~= nil)
     local wasSlot = slots[current]
     slots = {}
     if placing then
         for _, button in ipairs(Standard.SlotButtons()) do
             slots[button] = true
             found[#found + 1] = button
-            if editing then
-                content[#content + 1] = button
-            end
         end
     end
     order.all = found
@@ -1389,9 +1376,6 @@ local function scan(windows)
     end
     if not lit and lastSquare and isIn(found, lastSquare) then
         lit = lastSquare -- its own list has shut: stay on the item
-    end
-    if not lit and editing then
-        lit = slots[found[#found]] and Standard.SlotButtons()[1] -- on the bars, not on Done
     end
     focus(lit or startingAt(content) or found[1])
 end

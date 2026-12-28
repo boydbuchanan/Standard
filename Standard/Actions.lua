@@ -219,9 +219,8 @@ local function carried()
     return kind and kind .. ":" .. tostring(spell or a)
 end
 
--- Puts the item on a slot, and finds room for what was there. where: the slot's name. Gives what
--- to say about it, or nothing if it could not be done now.
-local function putOn(item, slot, where)
+-- Picks the item up onto the game's cursor. False if it could not be.
+local function toHand(item)
     if item.pickup then
         item.pickup() -- something of the game's: a spell from the book, an item, a macro
     elseif item.spell then
@@ -229,12 +228,26 @@ local function putOn(item, slot, where)
     else
         local index = ensureMacro(item)
         if not index then
+            return false
+        end
+        PickupMacro(index)
+    end
+    return GetCursorInfo() ~= nil
+end
+
+-- Puts the item on a slot, and finds room for what was there. where: the slot's name. Gives what
+-- to say about it, or nothing if it could not be done now.
+local function putOn(item, slot, where)
+    if not (item.pickup or item.spell) then
+        if not ensureMacro(item) then
             return
         end
         if C_ActionBar.GetActionText(slot) == item.macro then
             return item.title .. " is on " .. where .. "."
         end
-        PickupMacro(index)
+    end
+    if not toHand(item) then
+        return
     end
     local held = carried()
     PlaceAction(slot) -- what was there, if anything, is now on the cursor
@@ -392,18 +405,105 @@ local function tooltipFor(button)
     GameTooltip:Show()
 end
 
--- Putting one on a button: pick it, then press the button. No dragging, so a controller can.
+-- Moving what is on the buttons, as the game's controller screen does it. The window's square shows what
+-- is in hand; the hand is the game's own cursor. Press a button, with a trigger for its bar, and what is
+-- in hand goes on it: what was there comes into the square in turn. With an empty hand, the press picks
+-- up what is on that button. No dragging, so a controller can.
 local binder
 local TRIGGERS = { PADLTRIGGER = "left", PADRTRIGGER = "right" }
 local MODIFIERS = { LSHIFT = true, RSHIFT = true, LALT = true, RALT = true, LCTRL = true, RCTRL = true }
+local BACK = { PAD2 = true, ["7"] = true }   -- with no trigger held
+local REMOVE = { PAD3 = true, ["5"] = true } -- likewise
 
 local function tell(text, good)
     binder.note:SetText(text)
     binder.note:SetTextColor(1, good and 0.82 or 0.3, good and 0 or 0.3)
 end
 
--- A button went down. The action goes on when it comes up, so that both halves of the press are ours
--- and neither reaches the bar.
+-- The name and picture of what is on the cursor, or nothing.
+local function inHand()
+    local kind, a, _, spell = GetCursorInfo()
+    if kind == "spell" then
+        return C_Spell.GetSpellName(spell) or "Spell", C_Spell.GetSpellTexture(spell)
+    elseif kind == "item" then
+        return C_Item.GetItemNameByID(a) or "Item", C_Item.GetItemIconByID(a)
+    elseif kind == "macro" then
+        local name, icon = GetMacroInfo(a)
+        return name, icon
+    elseif kind then
+        return "Action", "Interface\\Icons\\" .. QUESTION
+    end
+end
+
+local function showHand()
+    local name, texture = inHand()
+    binder.square.icon:SetTexture(texture)
+    binder.square.name:SetText(name or "")
+    binder.how:SetText(name and "Press the button to put it on." or "Press a button to pick up what is on it.")
+    local prompts = { { "lt", "rt", word = "Other bars" } }
+    if name then
+        prompts[#prompts + 1] = { "x", word = "Remove" }
+        prompts[#prompts + 1] = { "b", word = binder.from and "Put back" or "Cancel" }
+    else
+        prompts[#prompts + 1] = { "b", word = "Done" }
+    end
+    binder.prompts:Set(prompts)
+end
+
+-- What is in hand goes back to the button it came from, and what took its place back to its own.
+local function putBack()
+    local from, came = binder.from, binder.came
+    binder.from, binder.came = nil, nil
+    if from and GetCursorInfo() then
+        PlaceAction(from)
+        if came and GetCursorInfo() and not C_ActionBar.HasAction(came) then
+            PlaceAction(came)
+        end
+    end
+    ClearCursor()
+end
+
+-- Nothing left in hand. Opened to put one thing on a button, that is the job done.
+local function emptied()
+    binder.from, binder.came = nil, nil
+    ClearCursor()
+    if binder.once then
+        binder:Hide()
+    end
+end
+
+-- A button of the bars was pressed.
+local function use(slot, where)
+    if not GetCursorInfo() then
+        if C_ActionBar.HasAction(slot) then
+            PickupAction(slot)
+            binder.from, binder.came = slot, nil
+            tell("")
+        else
+            tell(where .. " is empty.")
+        end
+        return
+    end
+    local name, from = inHand(), binder.from
+    local filled, held = C_ActionBar.HasAction(slot), carried()
+    PlaceAction(slot) -- what was there, if anything, is now in hand
+    if carried() == held and not C_ActionBar.HasAction(slot) then
+        tell("It could not go on " .. where .. ".")
+        return
+    end
+    local done = name .. " is on " .. where .. "."
+    say(done)
+    UIErrorsFrame:AddMessage(done, 0.3, 1, 0.3) -- chat is small on a TV
+    tell(done, true)
+    if filled and GetCursorInfo() and carried() ~= held then
+        binder.from, binder.came = slot, from
+    else
+        emptied()
+    end
+end
+
+-- A button went down. It acts as it comes up, so that both halves of the press are ours and neither
+-- reaches the bar.
 local function pressed(key)
     if TRIGGERS[key] then
         binder.held[TRIGGERS[key]] = true
@@ -415,15 +515,17 @@ local function pressed(key)
     local left = binder.held.left or IsShiftKeyDown()
     local right = binder.held.right or IsAltKeyDown()
     local layer = 1 + (left and 1 or 0) + (right and 2 or 0)
-    if key == "ESCAPE" or (layer == 1 and (key == "PAD2" or key == "7")) then
-        binder.pending = { key = key }
-        return
-    end
-    local button, label = Standard.BindTarget(layer, key)
-    if button then
-        binder.pending = { key = key, slot = button.action, where = label }
-    elseif label then
-        tell(label)
+    if key == "ESCAPE" or (layer == 1 and BACK[key]) then
+        binder.pending = { key = key, what = "back" }
+    elseif layer == 1 and REMOVE[key] then
+        binder.pending = { key = key, what = "remove" }
+    else
+        local button, label = Standard.BindTarget(layer, key)
+        if button then
+            binder.pending = { key = key, slot = button.action, where = label }
+        elseif label then
+            tell(label)
+        end
     end
 end
 
@@ -437,44 +539,52 @@ local function released(key)
         return
     end
     binder.pending = nil
-    binder:Hide()
-    if pending.slot and not InCombatLockdown() then
-        local done = putOn(binder.item, pending.slot, pending.where)
-        if done then
-            say(done)
-            UIErrorsFrame:AddMessage(done, 0.3, 1, 0.3) -- chat is small on a TV
+    if InCombatLockdown() then
+        return
+    end
+    if pending.what == "back" then
+        if GetCursorInfo() and binder.from then
+            putBack()
         else
-            say("It could not go on " .. pending.where .. ".")
+            binder:Hide()
         end
+    elseif pending.what == "remove" then
+        if GetCursorInfo() then
+            emptied()
+        end
+    else
+        use(pending.slot, pending.where)
+    end
+    if binder:IsShown() then
+        showHand()
     end
 end
 
 local function buildBinder()
     binder = CreateFrame("Frame", "StandardBindPrompt", UIParent)
-    binder:SetSize(330, 150)
+    binder:SetSize(330, 190)
     binder:SetPoint("CENTER", UIParent, "CENTER", 0, 140)
     binder:SetFrameStrata("FULLSCREEN_DIALOG")
     binder:EnableMouse(true)
-    local art = Standard.Window(binder, "Put it on a button", "INV_Banner_02")
+    binder.art = Standard.Window(binder, "Move actions", "INV_Banner_02")
     local sheet = CreateFrame("Frame", nil, binder) -- over the window's own art
     sheet:SetAllPoints()
-    sheet:SetFrameLevel(art:GetFrameLevel() + 5)
-    binder.icon = sheet:CreateTexture(nil, "ARTWORK")
-    binder.icon:SetSize(36, 36)
-    binder.icon:SetPoint("TOPLEFT", 20, -40)
-    binder.name = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    binder.name:SetPoint("LEFT", binder.icon, "RIGHT", 10, 0)
-    local how = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    how:SetPoint("TOP", 0, -84)
-    how:SetWidth(300)
-    how:SetText("Press the button to put it on.")
-    local prompts = Standard.PromptBar(binder)
-    prompts:SetPoint("TOP", binder, "BOTTOM", 0, -4)
-    prompts:Set({ { "lt", "rt", word = "Other bars" }, { "b", word = "Cancel" } })
+    sheet:SetFrameLevel(binder.art:GetFrameLevel() + 5)
+    binder.square = CreateFrame("Button", nil, sheet) -- the hand
+    Standard.GridSquare(binder.square)
+    binder.square:SetPoint("TOP", sheet, "TOP", 0, -40)
+    binder.how = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    binder.how:SetPoint("TOP", 0, -122)
+    binder.how:SetWidth(300)
+    binder.prompts = Standard.PromptBar(binder)
+    binder.prompts:SetPoint("TOP", binder, "BOTTOM", 0, -4)
     binder.note = sheet:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     binder.note:SetPoint("BOTTOM", 0, 14)
     binder.note:SetWidth(300)
     binder.held = {}
+    local close = CreateFrame("Button", nil, binder)
+    Standard.CloseButton(close, binder)
+    close:SetScript("OnClick", function() binder:Hide() end)
     -- While it is up, every press is its own.
     binder:EnableKeyboard(true)
     binder:EnableGamePadButton(true)
@@ -486,10 +596,24 @@ local function buildBinder()
     -- A mouse's side buttons are the shoulders, when the pointer is on this.
     binder:SetScript("OnMouseDown", function(_, button) pressed(button:upper()) end)
     binder:SetScript("OnMouseUp", function(_, button) released(button:upper()) end)
+    -- The mouse can still drag on the bars, and the square follows.
+    binder:RegisterEvent("CURSOR_CHANGED")
+    binder:SetScript("OnEvent", function()
+        if binder:IsShown() then
+            showHand()
+        end
+    end)
+    binder:SetScript("OnHide", function()
+        if not InCombatLockdown() then
+            putBack()
+        end
+        Standard.SetPlacing(false) -- Bars.lua: it showed every bar
+    end)
     binder:Hide()
 end
 
-local function bind(item)
+-- item: one to put on a button. Nothing: for moving what is there.
+local function openBinder(item)
     if InCombatLockdown() then
         say("Leave combat first.")
         return
@@ -501,16 +625,24 @@ local function bind(item)
     if not binder then
         buildBinder()
     end
-    binder.item, binder.pending, binder.held = item, nil, {}
-    binder.icon:SetTexture(item.spell and C_Spell.GetSpellTexture(item.spell)
-        or item.texture or "Interface\\Icons\\" .. (item.icon or QUESTION))
-    binder.name:SetText(item.title)
+    if item then
+        putBack() -- anything already in hand
+        if not toHand(item) then
+            say("It could not be picked up.")
+            return
+        end
+    end
+    binder.once, binder.pending, binder.held = item ~= nil, nil, {}
+    binder.from, binder.came = nil, nil
+    binder.art:SetTitle(item and "Put it on a button" or "Move actions")
     tell("")
     GameTooltip:Hide()
+    Standard.SetPlacing(true)
     binder:Show()
+    showHand()
 end
 
-Standard.Bind = bind -- for Focus.lua: Y on a spell, a macro or an item
+Standard.Bind = openBinder -- for Focus.lua: Y on a spell, a macro or an item
 
 -- One action: press it to put it on a button, or drag it. What it holds is button.item, set by dress.
 local function newSquare(sheet)
@@ -520,7 +652,7 @@ local function newSquare(sheet)
     glow:Hide()
     button:RegisterForDrag("LeftButton")
     button:SetScript("OnDragStart", function(self) pickUp(self.item) end)
-    button:SetScript("OnClick", function(self) bind(self.item) end)
+    button:SetScript("OnClick", function(self) openBinder(self.item) end)
     button:SetScript("OnEnter", function(self)
         tooltipFor(self)
         glow:Show()
@@ -815,64 +947,16 @@ function Standard.OpenSettings()
     end
 end
 
--- Moving actions about ------------------------------------------------------
-
--- A small window that, while it is up, lets the D-pad go over the action bars: A picks an action up and
--- puts it down, X takes it off, B is done. Focus.lua does the work; this is the window.
-local editor
-
-local function buildEditor()
-    editor = CreateFrame("Frame", "StandardEditBars", UIParent)
-    editor:SetSize(380, 130)
-    editor:SetPoint("TOP", UIParent, "TOP", 0, -120)
-    editor:SetFrameStrata("DIALOG")
-    editor:EnableMouse(true)
-    local art = Standard.Window(editor, "Move actions", "Trade_Engineering")
-    local sheet = CreateFrame("Frame", nil, editor) -- over the window's own art
-    sheet:SetAllPoints()
-    sheet:SetFrameLevel(art:GetFrameLevel() + 5)
-    local how = sheet:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    how:SetPoint("TOP", 0, -52)
-    how:SetWidth(330)
-    how:SetText("Pick an action up, then put it on another button. What was there is picked up in turn.")
-    local done = CreateFrame("Button", "StandardEditBarsDone", sheet, "UIPanelButtonTemplate")
-    done:SetSize(100, 24)
-    done:SetPoint("BOTTOM", 0, 14)
-    done:SetText("Done")
-    done:SetScript("OnClick", function() editor:Hide() end)
-    local close = CreateFrame("Button", nil, editor)
-    Standard.CloseButton(close, editor)
-    editor.CloseButton = close
-    close:SetScript("OnClick", function() editor:Hide() end)
-    editor:Hide()
-    -- Closed with something in hand: it goes back where it came from, if that is still empty.
-    editor:SetScript("OnHide", function()
-        local from = Standard.editFrom
-        Standard.editFrom = nil
-        if from and not InCombatLockdown() and GetCursorInfo() and not C_ActionBar.HasAction(from) then
-            PlaceAction(from)
-        end
-        if not InCombatLockdown() then
-            ClearCursor()
-        end
-    end)
-    Standard.OneAtATime(editor, function() editor:Hide() end)
-    tinsert(UISpecialFrames, "StandardEditBars") -- Escape closes it
-end
-
+-- Moving actions: the same window, with nothing in hand.
 function Standard.ToggleEditBars()
-    if InCombatLockdown() then
-        say("Leave combat first.")
+    if binder and binder:IsShown() then
+        binder:Hide()
         return
     end
-    if not Standard.BarsOn() then
-        say("Standard's bars are off.")
-        return
+    if window then
+        window:Hide() -- it would be in the way
     end
-    if not editor then
-        buildEditor()
-    end
-    editor:SetShown(not editor:IsShown())
+    openBinder()
 end
 
 Standard.commands.move = Standard.ToggleEditBars
@@ -880,99 +964,6 @@ Standard.commands.move = Standard.ToggleEditBars
 local moveButton = CreateFrame("Button", "StandardEditBarsButton", UIParent)
 moveButton:RegisterForClicks("AnyUp")
 moveButton:SetScript("OnClick", Standard.ToggleEditBars)
-
--- New spells and ranks ------------------------------------------------------
-
--- A new rank takes the older ones' places on the bars, and a spell learned for the first time goes on a
--- free button. Macros name their spell, so they take the best rank by themselves.
-local ALL_SLOTS = 180
-local learnt = {} -- spells waiting to be dealt with
-
-local function rankOf(spellID)
-    local subtext = C_Spell.GetSpellSubtext(spellID)
-    return subtext and tonumber(subtext:match("%d+"))
-end
-
--- Whether a menu or a shoulder of this class's already has it.
-local function inMenus(name)
-    for _, row in ipairs(Standard.ClassRows()) do
-        for _, item in ipairs(row.items) do
-            if item.spell and C_Spell.GetSpellName(item.spell) == name then
-                return true
-            end
-        end
-    end
-    for _, single in ipairs(Standard.singles) do
-        for _, spellID in pairs(single.needs or {}) do
-            if C_Spell.GetSpellName(spellID) == name then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function putSpell(spellID, slot)
-    C_Spell.PickupSpell(spellID)
-    PlaceAction(slot)
-    ClearCursor()
-end
-
-local function newSpell(spellID)
-    local name = C_Spell.GetSpellName(spellID)
-    if not name or C_Spell.IsSpellPassive(spellID) then
-        return
-    end
-    local rank, there, changed = rankOf(spellID), false, 0
-    for slot = 1, ALL_SLOTS do
-        local kind, id = GetActionInfo(slot)
-        if kind == "spell" and id and C_Spell.GetSpellName(id) == name then
-            there = true
-            local old = rankOf(id)
-            if id ~= spellID and old and rank and old < rank then
-                putSpell(spellID, slot)
-                changed = changed + 1
-            end
-        end
-    end
-    if changed > 0 then
-        say(name .. " is now rank " .. rank .. " on your bars.")
-    elseif not there and (rank or 1) == 1 and not inMenus(name) then
-        local slot, where = freeSlot()
-        if slot then
-            putSpell(spellID, slot)
-            say(name .. " is on " .. where .. ".")
-        end
-    end
-end
-
-local function dealWithLearnt()
-    local db = StandardDB
-    if not db or not Standard.BarsOn() then
-        learnt = {}
-        return
-    end
-    if InCombatLockdown() or GetCursorInfo() then
-        return -- after the fight
-    end
-    local list = learnt
-    learnt = {}
-    for _, spellID in ipairs(list) do
-        newSpell(spellID)
-    end
-end
-
-local learning = CreateFrame("Frame")
-learning:RegisterEvent("LEARNED_SPELL_IN_SKILL_LINE")
-learning:RegisterEvent("PLAYER_REGEN_ENABLED")
-learning:SetScript("OnEvent", function(_, event, spellID)
-    if event == "LEARNED_SPELL_IN_SKILL_LINE" then
-        learnt[#learnt + 1] = spellID
-    end
-    if learnt[1] then
-        C_Timer.After(1, dealWithLearnt) -- once the game has its name and rank, and has done its own
-    end
-end)
 
 -- A button of our own at the top of the Game Menu. It is not one of the menu's: adding to those from
 -- an addon can get its other buttons, Logout among them, blocked.
@@ -1052,9 +1043,6 @@ frame:SetScript("OnEvent", function(_, event)
     if event == "PLAYER_REGEN_DISABLED" then
         if binder then
             binder:Hide() -- it must not hold the buttons in a fight
-        end
-        if editor then
-            editor:Hide()
         end
         if window then
             window:Hide()
