@@ -599,6 +599,18 @@ local function setContextKeys(x, y)
     end
     keysFor = want
     ClearOverrideBindings(itemKeys)
+    -- X and Y are also attack and interact (Bars.lua), which have to stand aside for as long as a
+    -- window holds them: they would take the key back.
+    local taken = {}
+    for name, keys in pairs({ [x or false] = X_KEYS, [y or false] = Y_KEYS }) do
+        for _, key in ipairs(name and keys or {}) do
+            taken[key] = true
+        end
+    end
+    Standard.taken = taken
+    if Standard.RefreshSwitches then
+        Standard.RefreshSwitches()
+    end
     for name, keys in pairs({ [x or false] = X_KEYS, [y or false] = Y_KEYS }) do
         if name then
             for _, key in ipairs(keys) do
@@ -1551,6 +1563,7 @@ frame:SetScript("OnEvent", function(_, event)
         ClearOverrideBindings(tipKeys)
         ClearOverrideBindings(windowKeys)
         keysFor, dismissing, switching = "", nil, false
+        Standard.taken = nil
         turning = false
         if Standard.cancel and Standard.BarsOn() and not gamepadUI() then
             setEscape(true)

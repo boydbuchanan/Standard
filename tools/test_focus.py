@@ -831,6 +831,8 @@ end
 tick()
 check("on a spell Y puts it on a button", name() == "Book1" and g.bound("PAD4") == "StandardItemMore"
       and g.bound("PAD3") is None and says("Cast", "a") and says("Put on a button", "y"))
+check("and says it holds Y, so that interact leaves it alone",
+      g.Standard.taken["PAD4"] and g.Standard.taken["6"] and not g.Standard.taken["PAD3"])
 hit("StandardItemMore")
 g.bound_items[1].pickup()
 check("by name, picked up from the book", g.bound_items[1].title == "Frostbolt" and list(g.pickedUp.values()) == [1])

@@ -73,16 +73,18 @@ Included. To use another bag addon, turn Standard Bags off in the game's AddOns 
 In Desktop Mode, open a terminal (Konsole) and run:
 
 ```bash
-curl -LO https://github.com/boydbuchanan/Standard/releases/latest/download/steam-install.sh
-bash steam-install.sh
+curl -L https://github.com/boydbuchanan/Standard/releases/latest/download/Standard-linux.tar.gz | tar -xz
+bash install-standard.sh
 ```
 
-The script searches your home folder and mounted drives for the game, asks which one if it finds several, and installs both addons. Run it again to update.
+The script searches your home folder and mounted drives for the game, asks which one if it finds several, and installs both addons.
+
+To update, run `update-standard.sh`, kept in the same folder. If you download [Standard-linux.tar.gz](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard-linux.tar.gz) in a browser and extract it, both scripts can be run by clicking them; choose **Run in Konsole** to see what they do.
 
 | To                             | Run                                             |
 |--------------------------------|-------------------------------------------------|
-| Say where the game is          | `bash steam-install.sh "/path/to/_forever_"`    |
-| Install from a zip you have    | `bash steam-install.sh Standard.zip`            |
+| Say where the game is          | `bash install-standard.sh "/path/to/_forever_"` |
+| Install from a zip you have    | `bash install-standard.sh Standard.zip`         |
 
 If the controller acts like a mouse and keyboard, set the game's controller layout in Steam to a gamepad layout.
 
@@ -135,7 +137,7 @@ With a trigger held, the shoulders are class actions.
 
 ## Releasing
 
-Pushing a version tag (for example `v0.46`) builds the release: `Standard.zip` and `steam-install.sh`. The tests are in `tools/`.
+Pushing a version tag (for example `v0.47`) builds the release: `Standard.zip` and `Standard-linux.tar.gz`, which holds the two Linux scripts. The tests are in `tools/`.
 
 ---
 

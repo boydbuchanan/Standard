@@ -1,5 +1,6 @@
 # Pushing a tag such as v0.44 makes a release with the two addons zipped, ready to extract into
-# Interface\AddOns, and the installer for Linux. The zip keeps one name so the installer can find it.
+# Interface\AddOns, and the installer and updater for Linux, in a tar so that they stay programs that
+# can be run by clicking them. The zip keeps one name so the installer can find it.
 name: Release
 
 on:
@@ -16,7 +17,9 @@ jobs:
       - uses: actions/checkout@v5
       - name: Zip the addons
         run: zip -r Standard.zip Standard StandardBags
+      - name: Pack the Linux scripts
+        run: chmod +x install-standard.sh update-standard.sh && tar -czf Standard-linux.tar.gz install-standard.sh update-standard.sh
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" Standard.zip steam-install.sh --title "Standard ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" Standard.zip Standard-linux.tar.gz install-standard.sh update-standard.sh --title "Standard ${GITHUB_REF_NAME#v}" --generate-notes

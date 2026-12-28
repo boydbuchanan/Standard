@@ -720,7 +720,11 @@ local function refreshSwitches()
             end
         end
         if on then
-            local want = switch.wanted() and true or false
+            local taken = Standard.taken and Standard.taken[key] -- a window has the key just now
+            if taken then
+                ClearOverrideBindings(switch.frame)
+            end
+            local want = not taken and switch.wanted() and true or false
             if want ~= (GetBindingAction(key, true) == switch.other) then
                 if want then
                     for _, each in ipairs(switch.keys) do
@@ -736,6 +740,8 @@ local function refreshSwitches()
         end
     end
 end
+
+Standard.RefreshSwitches = refreshSwitches
 
 -- Menu bar ------------------------------------------------------------------
 

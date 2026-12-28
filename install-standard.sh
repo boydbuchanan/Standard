@@ -2,9 +2,9 @@
 # Installs or updates Standard and Standard Bags for World of Warcraft Forever on Linux (a Steam
 # Machine or Steam Deck, where the game runs under Proton, perhaps on another drive).
 #
-#   bash steam-install.sh                       find the game and install the latest release
-#   bash steam-install.sh Standard.zip          install from a zip you already have
-#   bash steam-install.sh "/path/to/_forever_"  say where the game is (can go with a zip)
+#   bash install-standard.sh                       find the game and install the latest release
+#   bash install-standard.sh Standard.zip          install from a zip you already have
+#   bash install-standard.sh "/path/to/_forever_"  say where the game is (can go with a zip)
 #
 # Only the Standard and StandardBags folders are replaced. Your settings are kept: the game saves
 # them elsewhere.

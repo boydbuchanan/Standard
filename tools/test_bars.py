@@ -733,6 +733,23 @@ see(softinteract=corpse)
 check("a corpse is something to interact with", command("6") == INTERACT)
 see(target=boar, softinteract=boar)
 check("a live enemy is not", command("5") == ATTACK and command("6") == INSPECT)
+
+# A window that holds Y (the spellbook, with someone to talk to nearby) keeps it.
+see(softinteract=corpse)
+lua.execute("""
+windowKeys = {}
+Standard.taken = { ["6"] = true, PAD4 = true }
+Standard.RefreshSwitches()
+SetOverrideBinding(windowKeys, true, "PAD4", "CLICK StandardItemMore:LeftButton")
+SetOverrideBinding(windowKeys, true, "6", "CLICK StandardItemMore:LeftButton")
+""")
+see(softinteract=corpse)
+see(softinteract=corpse)
+check("a window that holds Y keeps it, with something to interact with right there",
+      command("PAD4") == command("6") == "CLICK StandardItemMore:LeftButton" and command("5") == INTERACT)
+lua.execute("ClearOverrideBindings(windowKeys) Standard.taken = {}")
+see(softinteract=corpse)
+check("and interact has it back once the window lets go", command("PAD4") == command("6") == INTERACT)
 check("F is never touched", command("F") == INTERACT)
 five_click, six_click = by_click["ActionButton5"], by_click["ActionButton6"]
 see(target=boar)
