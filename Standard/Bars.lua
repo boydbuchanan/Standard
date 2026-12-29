@@ -2,7 +2,7 @@
 --   * Sets itself up: key bindings, controller bindings, game settings and the screen layout.
 --   * Each bar is drawn as a controller or as a row (Clusters.lua); the screen layouts are in Layout.lua.
 --   * The game's menu bar and bag bar are put away: Start opens the menus and Select the bags. The
---     Bags button shows the room left in them, and the ammunition left.
+--     Bags button shows the room left in them, in place of the game's own window key.
 --   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
 --   * Fixed buttons: the controller's four actions and the two targets on the main bar; bags, menus,
 --     the map, consumables and the game's windows on Select and Start.
@@ -154,6 +154,8 @@ local FIXED = {
         [12] = action("TOGGLECHARACTER0", "Character", click("CharacterMicroButton"), "INV_Chest_Chain"),
     },
 }
+
+FIXED[1][11].counts = true -- it carries a number (see updateCount), which is all that is read on it
 
 -- The buttons of ours that are not menus, for the Standard window (see Actions.lua).
 -- art: the picture the game's own controller display uses for that action. A macro cannot carry it
@@ -314,7 +316,7 @@ local function updateWindowKeys()
         for n = BAR_SIZE - 1, BAR_SIZE do
             local label, fixed = list[n], FIXED[layer][n]
             if label and fixed then
-                label.window:SetText(windowKey(fixed.command) or "")
+                label.window:SetText(not fixed.counts and windowKey(fixed.command) or "")
             end
         end
     end
@@ -420,33 +422,20 @@ local function layoutKey()
     return kind == "bars" and Standard.GetView() == "active" and "active" or kind
 end
 
--- On the Bags button: the room left in your bags, and for a bow or gun the ammunition left.
-local bagCounts
+-- On the Bags button: the room left in your bags, and nothing else, so that it can be read.
+local bagCount
 
-local function countOn(cover, point, x)
-    local text = cover:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    text:SetPoint(point, x, 4)
-    return text
-end
-
-local function updateCounts()
-    if not bagCounts then
-        return
+local function updateCount()
+    if bagCount then
+        bagCount:SetText(C_Container.CalculateTotalNumberOfFreeBagSlots())
     end
-    bagCounts.free:SetText(C_Container.CalculateTotalNumberOfFreeBagSlots())
-    local ammo = ""
-    if UnitUsesAmmo and UnitUsesAmmo("player") then -- slot 0 is the ammunition's
-        ammo = GetInventoryItemID("player", 0) and GetInventoryItemCount("player", 0) or 0
-    end
-    bagCounts.ammo:SetText(ammo)
-    bagCounts.ammo:SetTextColor(1, ammo == 0 and 0.2 or 0.82, ammo == 0 and 0.2 or 0)
 end
 
 local function updateOverlay()
     if not built then
         return
     end
-    updateCounts()
+    updateCount()
     local on = barsOn()
     local held, view, kind = activeLayer(), viewShown(), Standard.GetKind()
     local active = on and held
@@ -866,9 +855,9 @@ local function build()
                 labels[layer][n] = makeLabel(button, n)
                 if FIXED[layer][n] then
                     covers[layer][n] = makeCover(button, FIXED[layer][n], n)
-                    if FIXED[layer][n].command == "OPENALLBAGS" then
-                        local cover = covers[layer][n]
-                        bagCounts = { free = countOn(cover, "BOTTOMRIGHT", -4), ammo = countOn(cover, "BOTTOMLEFT", 4) }
+                    if FIXED[layer][n].counts then
+                        bagCount = covers[layer][n]:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+                        bagCount:SetPoint("BOTTOMRIGHT", -4, 4)
                     end
                     if FIXED[layer][n].macro then
                         clicks[layer][n] = makeClick(button, FIXED[layer][n])

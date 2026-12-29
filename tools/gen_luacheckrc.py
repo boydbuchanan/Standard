@@ -25,6 +25,10 @@ for ns, funcs in api["namespaces"].items():
 EXTRA_READ = [
     "Enum", "Mixin", "CreateFromMixin", "BackdropTemplateMixin",
     "SlashCmdList", "UISpecialFrames", "STANDARD_TEXT_FONT",
+    "ItemLocation", "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
+    "AUCTION_DURATION_ONE", "AUCTION_DURATION_TWO", "AUCTION_DURATION_THREE", "CONFIRM_AUCTION_POSTING_TEXT",
+    "CONTAINER_SLOTS",  # "%d Slot %s", as a bag's tooltip says it
+    "AuctionHouseFrame", "AuctionHouseFilterButton_SetUp", "ITEM_SPELL_KNOWN", "ScrollUtil", "ScrollBoxConstants",  # the auction window, loaded as it is first opened
     "EditModePresetLayoutManager",  # a table in Blizzard_EditMode
     "MERCHANT_ITEMS_PER_PAGE", "TooltipDataProcessor",  # the vendor window and tooltips
     "BACKPACK_TOOLTIP", "NUM_BAG_FRAMES", "NUM_REAGENTBAG_FRAMES",  # the bags
@@ -44,7 +48,7 @@ lines.append('exclude_files = { "tools/**" }')
 lines.append("")
 lines.append("-- Globals our addons are allowed to set.")
 lines.append("globals = {")
-for name in ["Standard", "StandardDB", "StandardBagsDB", "StandardContextDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
+for name in ["Standard", "StandardDB", "StandardBagsDB", "StandardContextDB", "StandardAuctionDB", "SLASH_STANDARD1", "SLASH_STANDARD2", "SlashCmdList"]:
     lines.append(f'    "{name}",')
 lines.append("}")
 lines.append("")

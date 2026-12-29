@@ -46,7 +46,15 @@ local TURNS = { -- the same keys that turn the pages of a grid menu
 local SELECT_KEYS = { "PAD1", "8" }
 local X_KEYS, Y_KEYS = { "PAD3", "5" }, { "PAD4", "6" }
 local CANCEL_KEYS = { "PAD2", "7" }
-local ACTIONS = { "StandardBagsJunkButton", "BagItemAutoSortButton" } -- what a trigger goes to
+-- What a trigger goes to: the buttons over the bags, and what sorts and filters the Upgrades tab's list.
+local ACTIONS = { "StandardBagsJunkButton", "BagItemAutoSortButton", "StandardAuctionSortPrice",
+    "StandardAuctionSortLevel", "StandardAuctionHide", "StandardAuctionFilter",
+    "StandardAuctionRefresh",
+    "StandardAuctionFewer", "StandardAuctionMore", "StandardAuctionPrices",
+    "StandardAuctionHideKnown",
+    "StandardAuctionColumnPrice", "StandardAuctionColumnName", "StandardAuctionColumnSkill",
+    "StandardAuctionColumnAvailable", "StandardAuctionBagPrice", "StandardAuctionBagName",
+    "StandardAuctionBagVendor", "StandardAuctionBagProfit", "StandardAuctionBagCount", "StandardAuctionBagRefresh" }
 local HELD = { "SHIFT-", "ALT-", "ALT-SHIFT-" } -- how the keys come through with a trigger down
 -- Where the glow starts, if the window has one of these: goods, or the button that says yes.
 local STARTS = { "^MerchantItem%d+ItemButton$", "AcceptButton$", "CompleteButton$", "CompleteQuestButton$",
@@ -311,7 +319,7 @@ end
 
 local function pressable(frame)
     if clickable(frame) then
-        return frame:IsEnabled() or frame.standardChoice -- ours: greyed there says "chosen", not "no"
+        return frame:IsEnabled() or frame.standardChoice -- ours: greyed, but the glow stays on it
     end
     return sideTab(frame)
 end
@@ -883,12 +891,17 @@ local function hintFor(button)
     if train then
         add("Train", "x")
         prompts[#prompts].off = not train:IsEnabled()
+    elseif button.standardX then
+        add(select(2, button.standardX()), "x")
     end
     if turning then
         add("Tabs", "lb", "rb")
     end
     if #order > 1 then
         add("Next window", "lt", "lb")
+    end
+    if button.standardTrigger then -- a button of ours says what a trigger does from it
+        add(button.standardTrigger, "lt")
     end
     for _, name in ipairs(ACTIONS) do
         if bagGoods(button) and _G[name] and _G[name]:IsVisible() then
@@ -919,7 +932,88 @@ local function takenOver()
     return false
 end
 
--- The bar: under frame, or over it where there is no room under.
+-- Tabs an addon of ours has put on a window, kept here so that nothing is written into the game's frame.
+local added = {}
+
+-- Where a frame is on the screen, in the screen's own pixels: left, bottom, width, height.
+local function onScreen(frame)
+    if not (frame and frame.GetRect) then
+        return
+    end
+    local left, bottom, width, height = frame:GetRect()
+    if left then
+        local scale = frame:GetEffectiveScale()
+        return left * scale, bottom * scale, width * scale, height * scale
+    end
+end
+
+-- How much a bar put here would lie over the other open windows. One that frame is wholly inside, as a
+-- dropped list is in its window, does not count.
+local function covering(x, y, width, height, frame)
+    local sum = 0
+    local fx, fy, fw, fh = onScreen(frame)
+    for _, window in ipairs(order) do
+        local left, bottom, w, h = onScreen(window)
+        if window ~= frame and left
+            and not (fx >= left and fy >= bottom and fx + fw <= left + w and fy + fh <= bottom + h) then
+            local across = math.min(x + width, left + w) - math.max(x, left)
+            local tall = math.min(y + height, bottom + h) - math.max(y, bottom)
+            sum = sum + math.max(across, 0) * math.max(tall, 0)
+        end
+    end
+    return sum
+end
+
+-- The lowest a window reaches: its foot, or that of the tabs it has hanging under it.
+local function footOf(window, bottom)
+    local own, name = added[window], window.GetName and window:GetName()
+    local tabs = {}
+    for _, tab in ipairs(own and own.list or window.Tabs or {}) do
+        tabs[#tabs + 1] = tab
+    end
+    for i = 1, name and window.numTabs or 0 do
+        tabs[#tabs + 1] = _G[name .. "Tab" .. i]
+    end
+    for _, tab in pairs(tabs) do
+        local left, low = onScreen(tab)
+        if left and tab:IsVisible() then
+            bottom = math.min(bottom, low)
+        end
+    end
+    return bottom
+end
+
+-- The bar goes under frame and its tabs, or over it, or else beside it: the first of those that is on the
+-- screen and lies over no other window, and failing that the one that lies over them least.
+local function beside(frame)
+    local left, bottom, width, height = onScreen(frame)
+    local _, _, across, upward = onScreen(UIParent)
+    if not (left and across) then
+        hints:SetPoint("TOP", frame, "BOTTOM", 0, -4)
+        return
+    end
+    local scale = hints:GetEffectiveScale()
+    local w, h, gap = hints:GetWidth() * scale, hints:GetHeight() * scale, 4 * scale
+    local middle = math.max(0, math.min(left + width / 2 - w / 2, across - w))
+    local foot = footOf(frame, bottom)
+    local places = {
+        { "TOP", "BOTTOM", 0, -4 - (bottom - foot) / scale, x = middle, y = foot - gap - h },
+        { "BOTTOM", "TOP", 0, 4, x = middle, y = bottom + height + gap },
+        { "BOTTOMRIGHT", "BOTTOMLEFT", -4, 0, x = left - gap - w, y = bottom },
+        { "BOTTOMLEFT", "BOTTOMRIGHT", 4, 0, x = left + width + gap, y = bottom },
+    }
+    local best, least = places[1], nil
+    for _, place in ipairs(places) do
+        if place.x >= 0 and place.x + w <= across and place.y >= 0 and place.y + h <= upward then
+            local over = covering(place.x, place.y, w, h, frame)
+            if not least or over < least then
+                best, least = place, over
+            end
+        end
+    end
+    hints:SetPoint(best[1], frame, best[2], best[3], best[4])
+end
+
 local function showHints(prompts, frame)
     if takenOver() then
         hideHints()
@@ -932,16 +1026,10 @@ local function showHints(prompts, frame)
     end
     hints:Set(prompts, 560)
     hints:ClearAllPoints()
-    local _, bottom = nil, nil
-    if frame and frame.GetRect then
-        _, bottom = frame:GetRect()
-    end
-    if not frame then
-        hints:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
-    elseif bottom and bottom * frame:GetEffectiveScale() < hints:GetHeight() + 8 then
-        hints:SetPoint("BOTTOM", frame, "TOP", 0, 4)
+    if frame then
+        beside(frame)
     else
-        hints:SetPoint("TOP", frame, "BOTTOM", 0, -4)
+        hints:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 190)
     end
     hints:Show()
 end
@@ -962,6 +1050,9 @@ local function keysAt(button)
     if train then
         x = "StandardActButton"
         act:SetAttribute("clickbutton", train)
+    elseif button.standardX then -- a button of ours says what X presses from it, and in what word
+        x = "StandardActButton"
+        act:SetAttribute("clickbutton", (button.standardX()))
     end
     setContextKeys(x, y)
 end
@@ -1075,8 +1166,6 @@ local function showing(tab)
     return tab.SelectedTexture ~= nil and tab.SelectedTexture:IsShown()
 end
 
--- Tabs an addon of ours has put on a window, kept here so that nothing is written into the game's frame.
-local added = {}
 function Standard.SetTabs(window, list, selected)
     added[window] = { list = list, selected = selected }
 end
@@ -1427,7 +1516,15 @@ function Standard.MoveFocus(dx, dy)
     if not current or fighting or InCombatLockdown() then
         return
     end
-    local button = nearest(dx, dy)
+    -- A button of ours may say where the D-pad goes from it: another button, or false for none (at the edge
+    -- of a list that has more, the list still scrolls).
+    local button
+    if current.standardGo then
+        button = current:standardGo(dx, dy)
+    end
+    if button == nil then
+        button = nearest(dx, dy)
+    end
     local list = dy ~= 0 and listOf(current)
     if list and not (button and isWithin(button, list)) and canScroll(list, dy > 0) then
         local x, y = spot(current)
@@ -1444,6 +1541,23 @@ function Standard.MoveFocus(dx, dy)
     if button then
         focus(button)
     end
+end
+
+-- For a window of ours: puts the glow on one of its buttons, as soon as the press that asked is done.
+function Standard.FocusOn(button)
+    C_Timer.After(0, function()
+        if current and not fighting and not InCombatLockdown() then
+            scan(openWindows()) -- it may only just have come up
+            if isIn(buttons, button) then
+                focus(button)
+            end
+        end
+    end)
+end
+
+-- Is the glow on this button?
+function Standard.IsFocused(button)
+    return current == button
 end
 
 -- What a window offered, kept with the saved settings, so that one that misbehaves can be looked into.

@@ -213,7 +213,8 @@ end
 binds = { ["1"] = "ACTIONBUTTON1", ["ALT-1"] = "MULTIACTIONBAR1BUTTON1", ["BUTTON4"] = "ACTIONBUTTON12",
           ["CTRL-1"] = "BONUSACTIONBUTTON1", ["SHIFT-BUTTON3"] = "PINGATTACK",
           ["SPACE"] = "JUMP", ["ESCAPE"] = "TOGGLEGAMEMENU", ["F"] = "INTERACTTARGET", ["5"] = "ACTIONBUTTON5",
-          ["C"] = "TOGGLECHARACTER0", ["L"] = "TOGGLEQUESTLOG", ["N"] = "TOGGLETALENTS" }
+          ["C"] = "TOGGLECHARACTER0", ["L"] = "TOGGLEQUESTLOG", ["N"] = "TOGGLETALENTS",
+          ["SHIFT-B"] = "OPENALLBAGS" }
 original = {}
 for k, v in pairs(binds) do original[k] = v end
 selfCast, saves, reloads = "ALT", 0, 0
@@ -655,7 +656,7 @@ check("the Start icon opens the menus", text["ActionButton12"] == "/click Standa
 check("Cancel closes an open food menu first",
       len(g.closers) == 1 and g.rawequal(g.closers[1], by_click["ActionButton7"]))
 window_keys = {name: f.window.value for name, f in by_button.items() if f.window.value}
-check("window keys on the icons", window_keys == {"MultiBarBottomLeftButton11": "L",
+check("window keys on the icons, but none on the Bags button, which has its number there", window_keys == {"MultiBarBottomLeftButton11": "L",
                                                   "MultiBarRightButton11": "N",
                                                   "MultiBarRightButton12": "C"})
 check("with the right trigger, professions and the spellbook; with both, talents and the character",
@@ -682,24 +683,16 @@ check("one with no key keeps its name", by_button["MultiBarRightButton9"].window
 g.texts[57] = None
 ticker.scripts.OnUpdate(ticker, 0.25)
 
-# The Bags button shows the room left, and the ammunition left for those who shoot it.
-def counts():
-    return [t.value for f in g.frames.values() for t in f.strings.values()
-            if t.value in (17, 3, 200, 0) or t.value == ""]
-
-
+# The Bags button shows the room left, and nothing else.
 def shows(value):
     return any(t.value == value for f in g.frames.values() for t in f.strings.values())
 
 
-check("free bag spaces are on the Bags button", shows(17) and not shows(200))
+check("free bag spaces are on the Bags button", shows(17))
 g.usesAmmo, g.freeSlots = True, 3
 ticker.scripts.OnUpdate(ticker, 0.25)
-check("and the ammunition, with a bow or gun", shows(3) and shows(200))
-g.ammo = 0
-ticker.scripts.OnUpdate(ticker, 0.25)
-check("none left reads 0", shows(0) and not shows(200))
-g.usesAmmo, g.ammo = False, 200
+check("without the ammunition, even with a bow or gun", shows(3) and not shows(200))
+g.usesAmmo = False
 
 # Which button a press is for, when putting an action on one.
 lua.execute("""

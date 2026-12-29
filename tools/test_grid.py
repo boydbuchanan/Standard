@@ -63,6 +63,10 @@ function CreateFrame(kind, name, parent, template)
     end
     function f:SetText(t) self.label = t end
     function f:SetEnabled(v) self.enabled = v end
+    if template == "UIPanelButtonTemplate" then
+        f.Left, f.Middle, f.Right = widget(), widget(), widget()
+        function f:SetNormalFontObject(o) self.font = o end
+    end
     function f:SetChecked(v) self.checked = v and true or false end
     function f:GetChecked() return self.checked end
     function f:GetWidth() return 140 end
@@ -1427,12 +1431,21 @@ def shown_text():
 
 check("and reads as one percentage", shown_text() == ["90%"])
 press("Active")
-check("the chosen of a pair is greyed but still one the glow can reach",
-      all(buttons[name].standardChoice for name in ("All", "Active", "Bars", "Pads")))
-check("All and Active", g.view == "active" and buttons["Active"].enabled is False and buttons["All"].enabled is True)
-check("drawn as Pads to start with", buttons["Pads"].enabled is False and buttons["Bars"].enabled is True)
+def red(name):
+    """Whether this one is drawn as the chosen: the red button, not the smooth one."""
+    button = buttons[name]
+    smooth = [t for t in button.textures.values() if t.atlas == "auctionhouse-nav-button"][0]
+    look = (button.Left.alpha, smooth.hidden, button.font)
+    assert look in ((1, True, "GameFontNormal"), (0, False, "GameFontHighlight")), (name, look)
+    return look[0] == 1
+
+
+check("the chosen of a pair is red and the other smooth, and neither is greyed",
+      all(buttons[name].enabled is not False for name in ("All", "Active", "Bars", "Pads")))
+check("All and Active", g.view == "active" and red("Active") and not red("All"))
+check("drawn as Pads to start with", red("Pads") and not red("Bars"))
 press("Bars")
-check("and as Bars when chosen", g.kind == "bars" and buttons["Bars"].enabled is False)
+check("and as Bars when chosen", g.kind == "bars" and red("Bars") and not red("Pads"))
 box = [f for f in g.frames.values() if f.template == "UICheckButtonTemplate"][0]
 check("the bars box is ticked", box.checked is True)
 box.checked = False

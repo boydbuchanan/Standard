@@ -802,16 +802,16 @@ local function settings(sheet)
     button("Our screen layout", 316, TOP + 228, 140, function() Standard.commands.layout() end)
     button("Move actions", 20, TOP + 258, 140, function() Standard.ToggleEditBars() end)
 
-    -- The one chosen of each pair is greyed, and the controller's glow can still go onto it.
+    -- The one chosen of each pair is red, the other smooth.
     for _, choice in ipairs({ rows, pads, all, active }) do
-        choice.standardChoice = true
+        Standard.Radio(choice)
     end
 
     function refresh()
-        rows:SetEnabled(Standard.GetKind() ~= "bars")
-        pads:SetEnabled(Standard.GetKind() ~= "pads")
-        all:SetEnabled(Standard.GetView() ~= "all")
-        active:SetEnabled(Standard.GetView() ~= "active")
+        rows:SetChosen(Standard.GetKind() == "bars")
+        pads:SetChosen(Standard.GetKind() == "pads")
+        all:SetChosen(Standard.GetView() == "all")
+        active:SetChosen(Standard.GetView() == "active")
         size:SetText(math.floor(Standard.GetSize() * 100 + 0.5) .. "%")
         bars:SetChecked(StandardDB.bars ~= false)
     end

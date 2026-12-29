@@ -50,7 +50,7 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 - Social, loot method and target icons are on the second tab of the menu grid.
 - Warlock grimoires you still need are marked at the vendor.
 - Put any of Standard's actions on a button without dragging: pick it, then press the button.
-- Free bag spaces, and your arrows or bullets, are counted on the Bags button.
+- Free bag spaces are counted on the Bags button.
 
 ### Standard Bags
 
@@ -83,12 +83,20 @@ Included. To keep the game's own quest list, turn Standard Context off in the ga
 | Mage | instant 20, bolt or wand 30, nuke 35 |
 | Shaman, warlock, priest, druid | instant 20, bolt or wand 30 |
 
+### Standard Auction
+
+Included. To keep the auction window as the game has it, turn Standard Auction off in the game's AddOns list. It adds three tabs beside the game's own, all worked by controller or mouse.
+
+- **Upgrades:** your gear laid out as on the character window, and beside each slot what is on sale that beats it, with what would change in green and red. Require the attributes you want, sort by price or level, and press twice to buy.
+- **Professions:** your recipes, what each material is worth and what you are short, a press to buy it, and the profit or loss on what you make. Also a table of the recipes on sale for your profession. Open each profession's window once, so that its recipes can be listed.
+- **Bags:** what you carry, what it is on sale for, what a vendor pays and what auctioning it would gain you. Press an item to set the price, quantity and duration and create the auction, or to hand it to the game's Sell tab.
+
 ## Installation
 
 ### Windows
 
 1. Download [Standard.zip](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip) from the [latest release](https://github.com/boydbuchanan/Standard/releases/latest).
-2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have `Standard`, `StandardBags` and `StandardContext` folders there.
+2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have `Standard`, `StandardAuction`, `StandardBags` and `StandardContext` folders there.
 3. Restart the game.
 
 ### Steam Machine, Steam Deck and Linux

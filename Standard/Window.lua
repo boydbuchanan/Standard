@@ -156,6 +156,24 @@ function Standard.GridPlace(button, window, column, row)
         -(GRID.top + row * GRID.pitchY))
 end
 
+-- One button of a set of which one is chosen: the game's red button for that one, and for the rest the
+-- smooth grey one of the auction house's list, so that they do not look like what cannot be pressed.
+-- button is a UIPanelButtonTemplate; it gets SetChosen.
+function Standard.Radio(button)
+    local smooth = button:CreateTexture(nil, "BACKGROUND")
+    smooth:SetAtlas("auctionhouse-nav-button")
+    smooth:SetPoint("TOPLEFT", -2, 0)
+    smooth:SetPoint("BOTTOMRIGHT", 2, -11) -- the picture has room under its face
+    function button:SetChosen(chosen)
+        smooth:SetShown(not chosen)
+        for _, piece in ipairs({ self.Left, self.Middle, self.Right }) do
+            piece:SetAlpha(chosen and 1 or 0)
+        end
+        self:SetNormalFontObject(chosen and "GameFontNormal" or "GameFontHighlight")
+    end
+    return button
+end
+
 -- The sunken border of the game's text boxes, behind whatever belongs together. Returns a frame to
 -- place and size; its pieces follow.
 function Standard.InputBorder(parent)

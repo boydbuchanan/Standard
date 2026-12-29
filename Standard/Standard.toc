@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Standard
 ## Notes: One setup for keyboard and controller: action bars, menus on Start, consumables, emotes, tracking, pet and class menus, warlock grimoire marks, Big / Compact.
-## Version: 0.49
+## Version: 0.50
 ## IconTexture: Interface\Icons\INV_Banner_02
 ## Category: Interface
 ## SavedVariables: StandardDB

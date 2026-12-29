@@ -85,8 +85,9 @@ local function frame(kind, name)
     function f:GetAttribute(k) return self.attributes[k] end
     function f:SetFrameStrata() end
     function f:ClearAllPoints() self.points = {} end
-    function f:SetPoint(point, to) self.points[point] = to end
-    function f:GetRect() end
+    function f:SetPoint(point, to, _, _, down) self.points[point], self.down = to, down end
+    function f:GetRect() if self.rect then return unpack(self.rect) end end
+    function f:GetWidth() return 300 end
     function f:SetSize(_, height) self.height = height end
     function f:GetHeight() return self.height or 0 end
     function f:SetAllPoints() end
@@ -499,10 +500,17 @@ list.scripts.OnMouseWheel = function(_, delta) wheeled[#wheeled + 1] = delta lis
 row1 = button(list, "Row1", 100, 300)
 row2 = button(list, "Row2", 100, 280)
 accept = button(QuestFrame, "Below", 100, 100)
+row2.standardX = function() return accept, "Search again" end
 """)
 tick()
+lua.execute("row1.standardGo = function(_, _, dy) if dy < 0 then return false end end list.at = 1")
+press("PADDDOWN")
+check("a button of ours may hold the D-pad", name() == "Row1" and len(g.wheeled) == 0)
+lua.execute("row1.standardGo, list.at = nil, 0")
 press("PADDDOWN")
 check("within a list the glow just moves", name() == "Row2" and len(g.wheeled) == 0)
+check("X presses what a button of ours says it does", g.bound("PAD3") == "StandardActButton"
+      and g.named["StandardActButton"].attributes.clickbutton.name == "Below")
 press("PADDDOWN")
 check("at its edge the list scrolls", list(g.wheeled.values()) == [-1] and name() == "Row2")
 press("PADDDOWN")
@@ -707,6 +715,13 @@ tick()
 check("a window without those buttons is left as it is", on(23) and g.bound("SHIFT-PADDUP") is None)
 lua.execute("shift = false")
 tick()
+lua.execute("price = button(ContainerFrameCombinedBags, 'StandardAuctionSortPrice', 84, 560) alt = true")
+tick()
+check("a trigger goes to what a list of ours is sorted by", g.rawequal(lit(), g.price))
+lua.execute("alt = false")
+tick()
+lua.execute("price.shown = false")
+tick()
 
 # Two windows: a shop and the bags.
 lua.execute("""
@@ -766,6 +781,24 @@ hit("StandardWindowNext")
 check("and back to the shop, where the glow was", name() == "MerchantItem1ItemButton")
 hit("StandardWindowNext")
 check("and to the bags again, on the same item", on(23))
+
+# The tip bar goes where it covers no other window: bags at the foot of the screen, a tall window behind them.
+lua.execute("UIParent.rect = { 0, 0, 2560, 1440 } ContainerFrameCombinedBags.rect = { 1855, 20, 645, 660 }")
+tick()
+check("with no room under its window the bar goes over it", "BOTTOM" in list(g.named["StandardHints"].points.keys()))
+lua.execute("MerchantFrame.rect = { 1300, 420, 965, 855 }")
+tick()
+check("and beside it where over it lies another window",
+      "BOTTOMRIGHT" in list(g.named["StandardHints"].points.keys()))
+lua.execute("""MerchantFrame.rect = nil ContainerFrameCombinedBags.rect = { 800, 600, 645, 660 }
+hanging = CreateFrame("Button") hanging.rect = { 820, 570, 90, 30 }
+ContainerFrameCombinedBags.Tabs = { hanging }""")
+tick()
+bar = g.named["StandardHints"]
+check("under a window with tabs hanging from it, the bar goes under the tabs",
+      "TOP" in list(bar.points.keys()) and bar.down == -34)
+lua.execute("UIParent.rect, ContainerFrameCombinedBags.rect, ContainerFrameCombinedBags.Tabs = nil, nil, nil")
+tick()
 lua.execute("MerchantFrame.shown = false panels.left = nil")
 tick()
 check("with the shop shut, gear says Equip", says("Equip", "a"))
