@@ -7,7 +7,8 @@ local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
 local NAMES = { bars = "Standard Bars", flat = "Standard", active = "Standard Active", pads = "Standard Pads" }
-local VERSION = 8 -- raise this when a layout changes, and it is written again
+-- Raise a layout's number when it changes, and it is written again; the others are left as they are.
+local VERSIONS = { bars = 8, flat = 8, active = 8, pads = 10 }
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
@@ -84,9 +85,9 @@ local KINDS = {
     },
     -- Each bar is the middle of its pad (Clusters.lua draws them).
     pads = {
-        { 0, 1, "BOTTOM", "BOTTOM", 0, 223, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
-        { 0, 2, "BOTTOM", "BOTTOM", -300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
-        { 0, 3, "BOTTOM", "BOTTOM", 300, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 1, "BOTTOM", "BOTTOM", 0, 256, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
+        { 0, 2, "BOTTOM", "BOTTOM", -335, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
+        { 0, 3, "BOTTOM", "BOTTOM", 335, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
         { 0, 4, "BOTTOM", "BOTTOM", 0, 104, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
         { 0, 11, "BOTTOM", "BOTTOM", 0, 30, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
         { 0, 12, "BOTTOM", "BOTTOM", 0, 30, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
@@ -159,7 +160,7 @@ local LAYOUTS = {
     active = merge(COMMON, KINDS.flat, ACTIVE),
     pads = merge(COMMON, KINDS.pads),
 }
-Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = LAYOUTS, NAMES, VERSION
+Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSIONS = LAYOUTS, NAMES, VERSIONS
 
 local function say(text)
     print("|cff33ccffStandard|r " .. text)
@@ -192,7 +193,7 @@ local function write(layout, rows)
 end
 
 -- Puts this character on the layout for "pads", "bars", "flat" or "active": the saved one of that name, made if there
--- is none. It is written the first time (for each VERSION) and after that only chosen, so what you move
+-- is none. It is written the first time (for each version of it) and after that only chosen, so what you move
 -- stays. A layout of your own under another name is left alone. reset: asked for by name, so ours is
 -- chosen whatever is in use, and written again. True if it is in use.
 function Standard.UseLayout(kind, reset)
@@ -236,13 +237,13 @@ function Standard.UseLayout(kind, reset)
         table.insert(layouts, index, copy)
     end
     StandardDB.written = StandardDB.written or {}
-    local fresh = made or reset or StandardDB.written[name] ~= VERSION
+    local fresh = made or reset or StandardDB.written[name] ~= VERSIONS[kind]
     if not fresh and index == info.activeLayout then
         return true -- there already
     end
     info.activeLayout = index
     if fresh then
-        StandardDB.written[name] = VERSION
+        StandardDB.written[name] = VERSIONS[kind]
         write(layouts[index], LAYOUTS[kind])
         info.layouts = layouts
         C_EditMode.SaveLayouts(info)

@@ -312,7 +312,7 @@ local function build()
     window.ranks = ranks
     local label = over:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     label:SetPoint("LEFT", ranks, "RIGHT", 2, 0)
-    label:SetText("Put new ranks on my bars")
+    label:SetText("Bind new ranks")
     local now = CreateFrame("Button", nil, over, "UIPanelButtonTemplate")
     now:SetSize(120, 22)
     now:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -20, 29)
@@ -326,7 +326,6 @@ local function build()
         window:Hide() -- it would be in the way
         Standard.ToggleEditBars()
     end)
-    Standard.Hint(over, window, "Click casts. Right click or drag binds.")
 
     window:Hide()
     window:HookScript("OnShow", refresh)

@@ -30,7 +30,7 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 ### Action bars
 
 - Four bars of the same buttons: nothing held, left trigger (Shift), right trigger (Alt), or both.
-- Three looks. **Bars**: 1-8 in a row, with the shoulders over the ends and Select and Start over the middle, where you find them on a controller. **Pads**: drawn as a controller. **Flat**: rows of twelve. Select and Start are round in all three.
+- Three looks. **Bars**: 1-8 in a row, with the shoulders over the ends and Select and Start over the middle, where you find them on a controller. **Pads**: each bar is drawn as a controller, pictures only: a raised D-pad with LB, Select and the left trigger at its corners, and a raised round pad for the face buttons with RB, Start and the right trigger. A trigger lights up while it is held; on a bar that doesn't use it, it is faint. **Flat**: rows of twelve. Select and Start are round, except Start on a pad, which is square.
 - Show all four bars, or only the one in use.
 - One size setting for the whole interface, 80% to 150%.
 
@@ -40,28 +40,28 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 - One menu for food, drink, potions, bandages and buffs, with the best of each picked for you.
 - Class and pet menus on the trigger and shoulder buttons.
 - The menus are D-pads in two sizes. The Game Menu's, consumables', tracking's and the spellbook's have a name under each square and a bar of what the buttons do; the rest are smaller, icons only.
-- Standard's window shows its D-pad menus with a D-pad on them. Tracking has each kind beside it to put on a button by itself; for target icons and emotes, press X (or right click) and pick one from the menu.
+- Standard's window shows its D-pad menus with a D-pad on them. Tracking has each kind beside it to bind by itself; for target icons and emotes, press X (or right click) and pick one from the menu.
 - The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs. With two windows open, a trigger and a shoulder go from one to the other.
 - A bar under every window and named menu shows what the buttons do.
 - The right stick scrolls long lists and text.
 - Tips and tutorials close with B.
 - At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains the chosen skill.
-- Press Y on anything you could drag to the action bar (a spell, a profession, a macro, an item, what you are wearing) to put it on a button.
+- Press Y on anything you could drag to the action bar (a spell, a profession, a macro, an item, what you are wearing) to bind it.
 - Edit actions on your bars with the controller: press a button to pick up what is on it, then press where it goes. What was there comes into your hand. The window says what each action does.
 - Emotes, with Sit straight down: LT + RT + D-pad down, then down again.
 - Tracking for every class: whatever your class, race and professions can find.
 - Party (loot method, leaving the group) is on the second tab of the menu grid.
 - In a menu, A uses the middle square and B closes.
-- Put any of Standard's actions on a button without dragging: pick it, then press the button.
+- Bind any of Standard's actions without dragging: pick it, then press the button.
 - Free bag spaces are counted on the Bags button.
 
 ### Standard Trainer
 
 Included. To keep the game's spellbook, turn Standard Trainer off in the game's AddOns list.
 
-- A spellbook that opens in place of the game's. The first tab is your class's menus (seals, buffs, auras, stings, traps and so on), each with its spells beside it, and tracking for whoever has any; then every spell, a tab for each part of the book and one for your pet's. A or a click casts; X, a right click or dragging puts it on a button. A square that is already on a trigger's bar shows LT, RT or both. A menu there (A or a click) opens as a D-pad over the book, its squares working the same way; B closes the D-pad alone, and LB and RB turn a second page, which has a small tab on its right. X on the menu's own square puts the whole menu on a button. "Edit actions" moves what is already on your bars. It does not open in a fight; the game's own spellbook is still in its talents window.
-- A spell you learn comes up ready to put on a button, after any fight and once you leave the trainer. B leaves it off.
-- When you learn a new rank it takes the old one's place on your bars. A lower rank you put on a button yourself stays. The setting is at the foot of the spellbook, beside a button that brings everything on your bars to the highest rank.
+- A spellbook that opens in place of the game's. The first tab is your class's menus (seals, buffs, auras, stings, traps and so on), each with its spells beside it, and tracking for whoever has any; then every spell, a tab for each part of the book and one for your pet's. A or a click casts; X, a right click or dragging binds it. A square that is already on a trigger's bar shows LT, RT or both. A menu there (A or a click) opens as a D-pad over the book, its squares working the same way; B closes the D-pad alone, and LB and RB turn a second page, which has a small tab on its right. X on the menu's own square binds the whole menu. "Edit actions" moves what is already on your bars. It does not open in a fight; the game's own spellbook is still in its talents window.
+- A spell you learn comes up ready to bind, after any fight and once you leave the trainer. B leaves it off.
+- When you learn a new rank it takes the old one's place on your bars. A lower rank you bind yourself stays. The setting is at the foot of the spellbook, beside a button that brings everything on your bars to the highest rank.
 - Warlock grimoires you still need are marked at the vendor.
 
 ### Standard Bags

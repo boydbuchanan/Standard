@@ -896,7 +896,7 @@ end
 -- What A does to what is lit, in a word, or nothing.
 local function wordFor(button)
     if slots[button] then
-        return "Place"
+        return "Bind"
     end
     if button.standardWord then -- a square of ours that says for itself
         return button.standardWord()

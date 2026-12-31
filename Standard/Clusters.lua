@@ -1,6 +1,7 @@
 -- Standard: the three looks of the four action bars, and All / Active.
---   * Action Pads: each bar drawn as a controller: a D-pad cross, the four face buttons, the shoulders
---     above and Select and Start below. Each pad sits on the middle of its bar.
+--   * Action Pads: each bar drawn as a controller: a raised D-pad and a raised round pad for the face
+--     buttons, with no background. A shoulder and Select or Start are in two corners of each, and its
+--     trigger's picture in a third. Each pad sits on the middle of its bar.
 --   * Action Bars: 1-4 and 5-8 in one row, the shoulders over its two ends and Select and Start over
 --     its two middle buttons, as they are found on a controller. Also on the middle of its bar. The
 --     game's square buttons for the rest.
@@ -18,13 +19,24 @@ Standard.Clusters = Clusters
 local BARS, SIZE = 4, 12
 local SHRUNK = 0.8 -- the bars not being held, in All
 local HIGH, LOW = 70, 60 -- frame levels: the held pad lies over its neighbours
+local TRIGGER = 28 -- the size of a trigger's picture on a pad
 local CLICK = 606 -- our click catchers lie over the covers on the buttons (see Bars.lua)
 -- The game's bar 1 takes the mouse at level 50, so every button we move has to lie above that.
 
--- Where each button sits from the middle of its pad: 1-4 the cross, 5-8 the faces, 9 and 10 the
--- shoulders, 11 and 12 Select and Start.
-local X = { -131, -82, -33, -82, 33, 82, 131, 82, -140, 140, -23, 23 }
-local Y = { 0, 26, 0, -26, 0, 26, 0, -26, 66, 66, -48, -48 }
+-- Action Pads: how far a pad's middle is from the cluster's, how far a button is from its pad's
+-- middle, and the size of the buttons in the corners.
+local APART, REACH, CORNER = 95, 50, 0.8
+-- The shoulders (and the triggers under them) are this far out from their pad's middle, and Select and
+-- Start this far from the cluster's.
+local OUT, MIDDLE = 60, 24
+-- 1-4 the D-pad, 5-8 the faces, 9 and 10 the shoulders above the outer corners, 11 and 12 Select and
+-- Start between the two pads.
+local X = { -APART - REACH, -APART, -APART + REACH, -APART, APART - REACH, APART, APART + REACH, APART,
+    -APART - OUT, APART + OUT, -MIDDLE, MIDDLE }
+local Y = { 0, REACH, 0, -REACH, 0, REACH, 0, -REACH, REACH, REACH, REACH, REACH }
+for n = 9, SIZE do -- a smaller button counts its offsets in its own size
+    X[n], Y[n] = X[n] / CORNER, Y[n] / CORNER
+end
 local PITCH = 47 -- a 45 button and the 2 between them
 local ROW, FLAT = {}, {} -- where each sits from the middle of a flat row
 for n = 1, SIZE do
@@ -41,10 +53,9 @@ end
 -- The game's own controller art.
 local ART = {
     square = {
-        mask = "SquareMask",
+        file = "Interface\\AddOns\\Standard\\Media\\square-mask", -- the game's SquareMask clips nothing
         normal = "gamepad-actionbar-squareslot-border-normal",
         pushed = "gamepad-actionbar-squareslot-border-pressed",
-        shadow = "gamepad-actionbar-focus-bg-square",
     },
     round = {
         mask = "CircleMask",
@@ -52,7 +63,6 @@ local ART = {
         pushed = "gamepad-actionbar-circleslot-border-pressed",
         hover = "gamepad-actionbar-circleslot-border-hover",
         checked = "gamepad-actionbar-circleslot-border-selected",
-        shadow = "gamepad-actionbar-focus-bg-circ",
     },
 }
 -- What an action button wears without us, and the shape the game cuts its icon to.
@@ -65,10 +75,11 @@ local GAME = { mask = "UI-HUD-ActionBar-IconFrame-Mask", normal = "UI-HUD-Action
 local function artOf(n, kind)
     if not kind then
         return nil -- our bar changes are off
+    elseif kind == "pads" then
+        -- The face buttons are round, and Select; the D-pad, the shoulders and Start are square.
+        return ((n >= 5 and n <= 8) or n == 11) and ART.round or ART.square
     elseif n >= 11 then
         return ART.round
-    elseif kind == "pads" then
-        return (n >= 5 and n <= 8) and ART.round or ART.square
     end
 end
 
@@ -80,7 +91,10 @@ end
 -- Sets a mask to the shape of art over a button, or to the game's own.
 local function cut(mask, over, art)
     mask:ClearAllPoints()
-    if art then
+    if art and art.file then -- ours, the size of the whole button
+        mask:SetTexture(art.file, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetAllPoints(over)
+    elseif art then
         mask:SetAtlas(art.mask)
         mask:SetPoint("TOPLEFT", over, "TOPLEFT", 3, -3)
         mask:SetPoint("BOTTOMRIGHT", over, "BOTTOMRIGHT", -3, 3)
@@ -243,7 +257,7 @@ local ARRANGE = [[
             local button = self:GetFrameRef("b" .. layer .. "-" .. n)
             if button then
                 button:ClearAllPoints()
-                button:SetScale(on and scale or 1)
+                button:SetScale(on and scale * ((pads and n > 8) and %s or 1) or 1)
                 button:SetAlpha((shown or not on) and 1 or 0)
                 if on and spot then
                     button:SetPoint("CENTER", spot, "CENTER", xs[n], ys[n])
@@ -299,7 +313,7 @@ function Clusters.Build(layers)
         places[i] = table.concat(list, ",")
     end
     handler:SetAttribute("arrange", ARRANGE:format(places[1], places[2], places[3], places[4], places[5],
-        places[6], BARS, tostring(SHRUNK), BARS, SIZE, HIGH, LOW, CLICK))
+        places[6], BARS, tostring(SHRUNK), BARS, SIZE, tostring(CORNER), HIGH, LOW, CLICK))
     handler:SetAttribute("_onstate-layer", "self:RunAttribute('arrange')")
     RegisterStateDriver(handler, "layer", "[mod:shift,mod:alt] 4; [mod:alt] 3; [mod:shift] 2; 1")
 end
@@ -331,25 +345,34 @@ function Clusters.Apply(on, view, kind)
     end
 end
 
--- The dark backdrop behind the held pad.
-function Clusters.Backdrop(layer)
-    local own = buttons[layer]
-    local back = CreateFrame("Frame", nil, UIParent)
-    back:SetFrameStrata("LOW")
-    back:SetAllPoints(UIParent)
-    local section = back:CreateTexture(nil, "BACKGROUND", nil, -8)
-    section:SetAtlas("gamepad-actionbar-focus-bg-section")
-    section:SetAlpha(0.6)
-    section:SetPoint("LEFT", own[1], "LEFT", -24, 0)
-    section:SetPoint("RIGHT", own[7], "RIGHT", 24, 0)
-    section:SetPoint("TOP", own[9], "TOP", 0, 10)
-    section:SetPoint("BOTTOM", own[11], "BOTTOM", 0, -45)
-    for n, button in pairs(own) do
-        local shadow = back:CreateTexture(nil, "BACKGROUND", nil, -7)
-        shadow:SetAtlas(artOf(n, "pads").shadow)
-        shadow:SetPoint("TOPLEFT", button, "TOPLEFT", -13, 13)
-        shadow:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 13, -13)
+-- The raised shapes under a cluster of Action Pads: the D-pad, with arrows on its arms, and the round one,
+-- each with its trigger's picture in the bottom corner on the outside. Returns a frame, hidden, whose
+-- triggers[1] is the left one and triggers[2] the right, each with .icon and .glow.
+function Clusters.Shapes(layer)
+    local dpad, wheel = Standard.DPad(true), Standard.DPad(true)
+    dpad.file, wheel.file = "cross", "wheel" -- the menus' D-pad is on a plate; these are not
+    local shapes = CreateFrame("Frame", nil, UIParent)
+    shapes:SetFrameStrata("LOW") -- under the buttons
+    shapes:SetSize(2 * APART + dpad.picture, dpad.picture)
+    shapes:SetPoint("CENTER", buttons[layer][2], "CENTER", APART, -REACH) -- so it follows the buttons
+    shapes.triggers = {}
+    for i, side in ipairs({ -1, 1 }) do
+        local about = side < 0 and dpad or wheel
+        local pad = CreateFrame("Frame", nil, shapes)
+        pad:SetSize(about.picture, about.picture)
+        pad:SetPoint("CENTER", shapes, "CENTER", side * APART, 0)
+        Standard.DPadPlate(pad, about):SetPoint("CENTER")
+        if about == dpad then
+            Standard.DPadArrows(pad, about, about.picture / 2, about.picture / 2)
+        end
+        local mark = CreateFrame("Frame", nil, pad)
+        mark:SetSize(TRIGGER, TRIGGER)
+        mark:SetPoint("CENTER", pad, "CENTER", side * OUT, -REACH)
+        mark.icon = mark:CreateTexture(nil, "ARTWORK")
+        mark.icon:SetAllPoints()
+        mark.glow = Standard.Glow(mark)
+        shapes.triggers[i] = mark
     end
-    back:Hide()
-    return back
+    shapes:Hide()
+    return shapes
 end

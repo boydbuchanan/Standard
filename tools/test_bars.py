@@ -369,6 +369,10 @@ def load_addon(in_combat=False, before=""):
                         "glowing[f] = glow return glow end")
             lua.execute("Standard.DPadPicture = function(f) local t = f:CreateTexture() t.back = f:CreateTexture() "
                         "return t end")
+            lua.execute("Standard.DPad = function() return { file = 'dpad', picture = 180 } end "
+                        "Standard.DPadArrows = function(f) f.arrows = true end "
+                        "Standard.DPadPlate = function(f, about) local t = f:CreateTexture() "
+                        "t:SetTexture(about.file) return t end")
 
     def fire(event, arg=None):
         for frame in list(g.frames.values()):
@@ -399,7 +403,7 @@ def button_of(g, target):
 def outlined(g):
     return sorted(button_of(g, f.anchor) for f in g.frames.values()
                   if f.anchor is not None and f.shown and f.text is None and f.icons is None
-                  and button_of(g, f.anchor))
+                  and f.triggers is None and button_of(g, f.anchor))
 
 
 def covered(g):
@@ -413,15 +417,16 @@ def click_buttons(g):
             if f.covered is not None and f.template == "SecureActionButtonTemplate"}
 
 
-def backdrops(g):
-    """Which clusters have the dark backdrop showing."""
-    found = []
-    for f in g.frames.values():
-        if f.textures is not None and f.shown:
-            for texture in f.textures.values():
-                if texture.atlas == "gamepad-actionbar-focus-bg-section":
-                    found.append(f)
-    return found
+def shapes(g):
+    """The clusters whose pads are showing."""
+    return [f for f in g.frames.values() if f.triggers is not None and f.shown]
+
+
+def triggers(g):
+    """For each cluster's pads: which triggers are its own, and which are lit."""
+    every = [f for _, f in sorted(g.frames.items()) if f.triggers is not None]
+    return [("".join(n for n, m in zip("LR", f.triggers.values()) if m.icon.alpha == 1),
+             "".join(n for n, m in zip("LR", f.triggers.values()) if m.glow.shown)) for f in every]
 
 
 def clickable(g):
@@ -439,7 +444,7 @@ def tags(g):
 def icons(g):
     """Atlas names of the controller pictures on the outlines that are showing."""
     return sorted(f.icon.atlas for f in g.frames.values()
-                  if f.anchor is not None and f.shown and f.icon is not None)
+                  if f.anchor is not None and f.shown and f.icon is not None and button_of(g, f.anchor))
 
 
 def bar(prefix):
@@ -751,14 +756,19 @@ check("our own buttons are offered for dragging",
       [b.title for b in g.Standard.playButtons.values()]
       == ["Attack", "Interact", "Inspect", "Cancel", "Jump", "Target friend", "Target enemy", "Assist", "Follow"]
       and all(len(b.body) <= 255 for b in g.Standard.playButtons.values()))
-side = {t.strings[1].value: (t.anchor, t.corner) for t in tags(g)}
-check("each tag sits under its own cluster, by the Select button",
-      [(button_of(g, side[n][0]), side[n][1]) for n in ("Shift", "Alt", "Shift+Alt")]
-      == [(p + "11", "TOP") for p in PREFIXES[1:]])
-check("the held cluster, and only it, has the dark backdrop", len(backdrops(g)) == 1)
+check("on Pads each pad says which trigger, so there are no tags",
+      not any(t.shown for t in tags(g)) and len(shapes(g)) == 4)
+check("each cluster's own triggers are solid, the others faint, none lit",
+      triggers(g) == [("", ""), ("L", ""), ("R", ""), ("LR", "")])
+g.shift = True
+fire("MODIFIER_STATE_CHANGED")
+check("holding the left trigger lights it on the clusters that use it",
+      triggers(g) == [("", ""), ("L", "L"), ("R", ""), ("LR", "L")])
+g.shift = False
+fire("MODIFIER_STATE_CHANGED")
 lua.execute("Standard.focused = true")
 ticker.scripts.OnUpdate(ticker, 0.25)
-check("with the D-pad in a window, no bar is lit", outlined(g) == [] and backdrops(g) == [])
+check("with the D-pad in a window, no bar is lit", outlined(g) == [])
 g.shift = True
 fire("MODIFIER_STATE_CHANGED")
 check("but a held trigger still lights its bar", outlined(g) == bar("MultiBarBottomLeftButton"))
@@ -928,7 +938,7 @@ check("on a built-in layout: our own copy is made and chosen, with no reload",
       and g.wrote.activeLayout == 4 and g.added == 4 and g.reloads == 0)
 at = anchors(made)
 check("the four bars are where the clusters go: two at the sides, one over the other in the middle",
-      [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 223), (-300, 104), (300, 104), (0, 104)])
+      [at[(0, i)][3:] for i in (1, 2, 3, 4)] == [(0, 256), (-335, 104), (335, 104), (0, 104)])
 check("you are at the top, and the target level with you", at[(3, 1)][4] == at[(3, 2)][4] == 17.6
       and (at[(3, 1)][0], at[(3, 2)][0]) == ("TOPLEFT", "TOP"))
 def on_you(at, made):
@@ -1031,11 +1041,14 @@ check("the buttons are clear of bar 1, which takes the mouse",
 check("each cluster sits on its own bar: cross, faces, shoulders, Select and Start",
       all(is_on(p + str(n), b, x, y) for p, b in zip(PREFIXES, ("MainActionBar", "MultiBarBottomLeft",
                                                              "MultiBarBottomRight", "MultiBarRight"))
-          for n, x, y in ((1, -131, 0), (2, -82, 26), (4, -82, -26), (6, 82, 26), (10, 140, 66), (12, 23, -48))))
+          for n, x, y in ((1, -145, 0), (2, -95, 50), (4, -95, -50), (6, 95, 50), (10, 193.75, 62.5),
+                          (12, 30, 62.5))))
 check("the trigger snippet follows both triggers", "[mod:shift,mod:alt] 4" in g.drivers[handler])
 check("the one not needing a trigger is full size, the others smaller",
       (g.ActionButton1.scale, g.MultiBarBottomLeftButton1.scale) == (1, 0.8) and g.ActionButton1.alpha == 1)
-check("face buttons are round, the rest square",
+check("the buttons in the corners are smaller", (g.ActionButton9.scale, g.ActionButton12.scale,
+      g.MultiBarBottomLeftButton9.scale) == (0.8, 0.8, 0.8 * 0.8) and g.ActionButton8.scale == 1)
+check("face buttons are round, the D-pad's square",
       "circleslot" in g.ActionButton5.normal and "squareslot" in g.ActionButton1.normal
       and "squareslot" in g.ActionButton9.normal and len(dict(g.ActionButton5.icon.masks)) == 1)
 
@@ -1050,12 +1063,19 @@ def badges(n):
     return (outline.icon.point, outline.icon.relative), (mouse.point, mouse.relative)
 
 
-check("on a pad the shoulders are square, Select and Start round",
-      all("squareslot" in g["ActionButton" + str(n)].normal for n in (9, 10))
-      and all("circleslot" in g["ActionButton" + str(n)].normal for n in (11, 12)))
-check("its shoulders' pictures are over them, Select's and Start's underneath",
-      badges(9)[0] == ("BOTTOM", "TOP") and badges(11)[0] == ("TOPRIGHT", "BOTTOMRIGHT")
-      and badges(12)[0] == ("TOPLEFT", "BOTTOMLEFT"))
+def badge_shown(n):
+    button = g["ActionButton" + str(n)]
+    return [f for f in g.frames.values() if f.anchor is not None and f.icon is not None
+            and g.rawequal(f.anchor, button)][0].icon.shown
+
+
+check("in the corners, Select is round; the shoulders and Start are square",
+      all("squareslot" in g["ActionButton" + str(n)].normal for n in (9, 10, 12))
+      and "circleslot" in g.ActionButton11.normal)
+check("the D-pad's buttons have no picture of their own: the D-pad has arrows",
+      badge_shown(1) is False and badge_shown(5) is not False)
+check("the corner buttons' pictures are over them",
+      all(badges(n)[0] == ("BOTTOM", "TOP") for n in (9, 10, 11, 12)))
 g.ActionButton5.UpdateButtonArt(g.ActionButton5)
 check("and stay so when the game redraws them", "circleslot" in g.ActionButton5.normal)
 hold(2, shift=True)
@@ -1067,10 +1087,10 @@ hold(1)
 slash("active")
 fire("MODIFIER_STATE_CHANGED")
 check("Active: every cluster is in bar 4's spot, only one to be seen",
-      is_on("ActionButton1", "MultiBarRight", -131, 0) and is_on("MultiBarBottomLeftButton1", "MultiBarRight", -131, 0)
+      is_on("ActionButton1", "MultiBarRight", -145, 0) and is_on("MultiBarBottomLeftButton1", "MultiBarRight", -145, 0)
       and (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha, g.ActionButton1.scale) == (1, 0, 1))
 check("with only its covers and labels", covered(g) == sorted(n for n in COVERS if n.startswith("ActionButton"))
-      and sorted(n for n, f in labels(g).items() if f.shown) == bar("ActionButton") and backdrops(g) == [])
+      and sorted(n for n, f in labels(g).items() if f.shown) == bar("ActionButton") and len(shapes(g)) == 1)
 clicks = click_buttons(g)
 check("the hidden clusters' click catchers lie underneath",
       clicks["ActionButton12"].level > g.ActionButton12.level > clicks["MultiBarBottomLeftButton12"].level)
@@ -1083,17 +1103,17 @@ hold(1)
 
 slash("all")
 check("All: all four", g.StandardDB.view == "all"
-      and g.MultiBarBottomLeftButton1.alpha == 1 and is_on("MultiBarBottomLeftButton1", "MultiBarBottomLeft", -131, 0))
+      and g.MultiBarBottomLeftButton1.alpha == 1 and is_on("MultiBarBottomLeftButton1", "MultiBarBottomLeft", -145, 0))
 slash("active")
 slash("size 150")
 check("Active at a bigger size: the one in use", g.StandardDB.view == "active"
       and abs(g.UIParent.scale - 0.96) < 1e-6 and g.MultiBarBottomLeftButton1.alpha == 0)
 g.inCombat = True
 slash("all")
-check("in a fight the clusters are not moved", is_on("ActionButton1", "MultiBarRight", -131, 0))
+check("in a fight the clusters are not moved", is_on("ActionButton1", "MultiBarRight", -145, 0))
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
-check("and follow when it ends", is_on("ActionButton1", "MainActionBar", -131, 0))
+check("and follow when it ends", is_on("ActionButton1", "MainActionBar", -145, 0))
 
 slash("bars")
 ticker.scripts.OnUpdate(ticker, 0.25)
@@ -1151,7 +1171,8 @@ def in_place(name):
 
 
 def glows():
-    return sorted(button_of(g, f.anchor) for f, glow in g.glowing.items() if f.shown and glow.shown)
+    return sorted(button_of(g, f.anchor) for f, glow in g.glowing.items()
+                  if f.shown and glow.shown and button_of(g, f.anchor))  # the pads' triggers glow too
 
 
 def wears_art(name):
@@ -1167,7 +1188,7 @@ check("in the game's own square art, but Select and Start round as ever",
       not any(wears_art(p + str(n)) for p in PREFIXES for n in range(1, 11))
       and all("circleslot" in g[p + str(n)].normal for p in PREFIXES for n in (11, 12))
       and len(dict(g.ActionButton5.icon.masks)) == 0)
-check("the held bar glows, with no backdrop", glows() == bar("ActionButton") and backdrops(g) == [])
+check("the held bar glows, with no pads", glows() == bar("ActionButton") and shapes(g) == [])
 hold(2, shift=True)
 check("and the glow follows the trigger", glows() == bar("MultiBarBottomLeftButton"))
 hold(1)
@@ -1246,8 +1267,8 @@ slash("all")
 
 slash("pads")
 ticker.scripts.OnUpdate(ticker, 0.25)
-check("and back to Pads", wears_art("ActionButton5") and is_on("ActionButton1", "MainActionBar", -131, 0)
-      and glows() == [] and backdrops(g) != [] and g.MultiBarBottomLeftButton1.scale == 0.8)
+check("and back to Pads", wears_art("ActionButton5") and is_on("ActionButton1", "MainActionBar", -145, 0)
+      and glows() == [] and len(shapes(g)) == 4 and g.MultiBarBottomLeftButton1.scale == 0.8)
 
 g.MainActionBar.BorderArt.alpha, g.dividers[2].alpha = 1, 1
 ticker.scripts.OnUpdate(ticker, 0.25)

@@ -341,7 +341,7 @@ local function buildTab(sheet)
         end
     end
 
-    Standard.Hint(sheet, sheet:GetParent(), "Press A on a range, then on the picture it is to show.")
+    Standard.Hint(sheet, sheet:GetParent(), "Pick a range, then its picture.")
     sheet:SetScript("OnShow", refresh)
     refresh()
 end

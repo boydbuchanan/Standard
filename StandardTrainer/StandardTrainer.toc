@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Standard Trainer
 ## Notes: A spellbook that works like the rest of Standard: your class's menus first, then every spell to put on a button. New ranks go onto your bars. Warlock grimoire marks.
-## Version: 0.1
+## Version: 0.2
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## Category: Interface
 ## Dependencies: Standard

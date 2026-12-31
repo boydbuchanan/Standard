@@ -337,9 +337,6 @@ local function tooltipFor(button, beside)
             GameTooltip:AddLine("Uses the best one in your bags", 1, 0.82, 0)
         end
     end
-    if button.pickable then
-        GameTooltip:AddLine("X or right click: choose one of them", 1, 0.82, 0)
-    end
     GameTooltip:Show()
 end
 
@@ -432,7 +429,7 @@ local function showHand()
     binder:SetHeight(190 + extra)
     binder.square.icon:SetTexture(texture)
     binder.square.name:SetText(name or "")
-    binder.how:SetText(name and "Press the button to put it on." or "Press a button to pick up what is on it.")
+    binder.how:SetText(name and "Press a button to bind it." or "Press a button to unbind it.")
     local prompts = { { "lt", "rt", word = "Other bars" } }
     if name then
         prompts[#prompts + 1] = { "x", word = "Remove" }
@@ -618,7 +615,7 @@ local function openBinder(item)
         return
     end
     if not Standard.BarsOn() then
-        say("Standard's bars are off, so there is nothing to put it on.")
+        say("Standard's bars are off, so there is nothing to bind it to.")
         return
     end
     if not binder then
@@ -627,7 +624,7 @@ local function openBinder(item)
     if item then
         putBack() -- anything already in hand
         if not toHand(item) then
-            say("It could not be picked up.")
+            say("It could not be bound.")
             return
         end
     end
@@ -1049,8 +1046,6 @@ local function buildWindow()
             settings(sheet)
         elseif t > ours then
             about.build(sheet)
-        else
-            Standard.Hint(sheet, window, "Press A on one to put it on a button.")
         end
         local tab = CreateFrame("Button", "StandardActionsTab" .. t, window)
         tab:SetFrameLevel(window:GetFrameLevel() + 3)

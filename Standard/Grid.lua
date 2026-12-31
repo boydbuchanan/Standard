@@ -655,7 +655,7 @@ local SOCIAL = shortcut("Social", "QuickJoinToastButton", "INV_Letter_15", "TOGG
 local GROUP = shortcut("Party", "StandardSelfButton", "INV_Misc_Coin_02")
 local MOVE = shortcut("Edit actions", "StandardEditBarsButton", "Trade_Engineering")
 Standard.ABOUT[GROUP.body] = "Your own menu: loot method, loot threshold and leaving the group."
-Standard.ABOUT[MOVE.body] = "Moves what is on your action bars, with no dragging."
+Standard.ABOUT[MOVE.body] = "Unbinds and binds what is on your action bars."
 
 -- Everything here can be dragged from the Standard actions window.
 Standard.shortcuts = { CHARACTER, SPELLBOOK, TALENTS, PROFESSIONS, LEGACY, QUESTS, GUILD, FINDER,

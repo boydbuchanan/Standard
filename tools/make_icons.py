@@ -1,7 +1,7 @@
 """Draws our own small pictures, in Standard/Media: the mouse ones the bars use
 (mouse-{left,right,back,forward}.tga), the arrowhead on the arms of the D-pad menus (arrow.tga), the
-plate with its raised D-pad under them in two sizes (dpad.tga, dpad-large.tga), the tab their title
-stands on (tab.tga), the raised slab under the spellbook's rows (raised.tga) and the glow round what is
+plate with its raised D-pad under them in two sizes (dpad.tga, dpad-large.tga), the raised D-pad and round
+pad with no plate for the bars' Action Pads (cross.tga, wheel.tga), the tab a menu's title stands on (tab.tga), the raised slab under the spellbook's rows (raised.tga) and the glow round what is
 in use (glow.tga).
 
 Run from the project folder:  python tools/make_icons.py [preview.png]
@@ -107,11 +107,36 @@ class Raised:
 
 def dpad(across, pixels, half, arm, reach):
     """A plate with a D-pad raised off it, its arms running out over the plate's border. In the game's
-    units: the picture's width, the plate's half width, an arm's, and how far an arm reaches."""
+    units: the picture's width, the plate's half width (none for no plate), an arm's, and how far an arm
+    reaches."""
     art = Raised(across, 4 * pixels)
-    art.plate(half, shadow=True)
+    if half:
+        art.plate(half, shadow=True)
     art.raise_(art.mask([(-arm, -reach, arm, reach, 7), (-reach, -arm, reach, arm, 7)]))
     return art.image.resize((pixels, pixels), Image.LANCZOS)
+
+
+def wheel(across, pixels, arm, reach):
+    """The round one, with no plate: a raised cross with round ends and curves where the arms meet. It
+    goes under the face buttons."""
+    art = Raised(across, 4 * pixels)
+    cross = art.mask([(-arm, -reach, arm, reach, arm), (-reach, -arm, reach, arm, arm)])
+    art.raise_(art.blur(cross, 7).point(lambda v: 255 if v > 127 else 0))
+    return art.image.resize((pixels, pixels), Image.LANCZOS)
+
+
+def square_mask():
+    """The shape inside the game's square gamepad border, corners cut off, to clip what lies under it
+    (Clusters.lua). The game's own SquareMask is solid to its edges and clips nothing. In 64ths of the
+    border: 2 in from each side, under its frame, with the corners cut where the frame cuts them."""
+    big, edge, cut = 16, 2, 8
+    far = 64 - edge
+    corners = [(cut - edge, edge), (64 - cut + edge, edge), (far, cut - edge), (far, 64 - cut + edge),
+               (64 - cut + edge, far), (cut - edge, far), (edge, 64 - cut + edge), (edge, cut - edge)]
+    shape = Image.new("L", (64 * big, 64 * big), 0)
+    ImageDraw.Draw(shape).polygon([(x * big, y * big) for x, y in corners], fill=255)
+    shape = shape.resize((64, 64), Image.LANCZOS)
+    return Image.merge("RGBA", (shape, shape, shape, shape))
 
 
 def tab():
@@ -163,7 +188,10 @@ if len(sys.argv) > 1:
 arrowhead().save(OUT / "arrow.tga", compression=None)
 dpad(180, 256, 82, 27, 83).save(OUT / "dpad.tga", compression=None)
 dpad(270, 512, 126, 40, 127).save(OUT / "dpad-large.tga", compression=None)
+dpad(180, 256, None, 27, 83).save(OUT / "cross.tga", compression=None)
+wheel(180, 256, 29, 83).save(OUT / "wheel.tga", compression=None)
+square_mask().save(OUT / "square-mask.tga", compression=None)
 tab().save(OUT / "tab.tga", compression=None)
 slab().save(OUT / "raised.tga", compression=None)
 glow().save(OUT / "glow.tga", compression=None)
-print("wrote dpad.tga, dpad-large.tga, tab.tga, raised.tga, glow.tga, arrow.tga,", ", ".join(f"mouse-{n}.tga" for n in icons))
+print("wrote dpad.tga, dpad-large.tga, cross.tga, wheel.tga, square-mask.tga, tab.tga, raised.tga, glow.tga, arrow.tga,", ", ".join(f"mouse-{n}.tga" for n in icons))

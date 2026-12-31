@@ -234,7 +234,7 @@ local covers = {}       -- covers[layer][n] = our picture of a fixed action, ove
 local clicks = {}       -- clicks[layer][n] = the secure button on top of it that takes the mouse
 local labels = {}       -- labels[layer][n] = our key label on that button
 local tags = {}         -- tags[layer] = the trigger pictures and key name by that bar
-local backdrops = {}    -- backdrops[layer] = the dark behind that pad while held
+local shapes = {}       -- shapes[layer] = what Action Pads draws under that bar's buttons
 local mouseWas = {}     -- what the game's frames had before we made them unclickable
 local hidden = {}       -- the game bars we are currently hiding
 local lastController    -- controller mode as of the last apply()
@@ -461,9 +461,12 @@ local function updateOverlay()
             local button = _G[info.button .. n]
             local outline, label, cover = outlines[layer][n], labels[layer][n], covers[layer][n]
             local visible = here and button and button:IsVisible()
+            if button and button.Name then -- Action Pads is pictures only
+                button.Name:SetAlpha((on and kind == "pads") and 0 or 1)
+            end
             if outline then
                 outline:SetShown(layer == active and visible or false)
-                -- With all four rows up, which is held. A held pad is shown by its size and backdrop.
+                -- With all four rows up, which is held. A held pad is shown by its size and its trigger.
                 outline.glow:SetShown(kind ~= "pads" and view == "all")
                 outline.icon:SetAtlas(icons[1]:format(icons[2][n]))
             end
@@ -500,13 +503,21 @@ local function updateOverlay()
                 end
             end
         end
-        if backdrops[layer] then
-            backdrops[layer]:SetShown(kind == "pads" and view == "all" and layer == active and here
-                and not editing())
+        local shape = shapes[layer]
+        if shape then
+            shape:SetShown(kind == "pads" and on and here and not editing())
+            shape:SetScale(scale)
+            local down = { IsShiftKeyDown(), IsAltKeyDown() }
+            for i, mark in ipairs(shape.triggers) do
+                local mine = layer == 4 or layer == i + 1 -- this cluster is held with that trigger
+                mark.icon:SetAtlas(Standard.PadIcon(12 + i))
+                mark.icon:SetAlpha(mine and 1 or 0.35)
+                mark.glow:SetShown(mine and down[i] and true or false)
+            end
         end
         local tag = tags[layer]
         if tag then
-            tag:SetShown(on and here or false)
+            tag:SetShown(on and here and kind ~= "pads" or false) -- a pad has its triggers on it
             tag:SetScale(scale)
             for i, texture in ipairs(tag.icons) do
                 texture:SetAtlas(icons[1]:format(icons[2][info.triggers[i]]))
@@ -546,22 +557,21 @@ local function sizeBadge(icon, n, kind)
 end
 
 -- Where the controller's picture sits on a button, and the mouse's. Round the shoulders, and between
--- Select and Start on Action Bars, there is room: theirs go outside, leaving the button's own picture
--- clear. On a pad Select and Start are side by side, so theirs go underneath, toward each other. A flat
--- row has no room anywhere.
+-- Select and Start, there is room: theirs go outside, leaving the button's own picture clear. A flat
+-- row has no room anywhere. On a pad the D-pad has arrows, so 1-4 need no picture.
 local function placeBadges(outline, label, n, kind)
     local icon, apart = outline.icon, kind ~= "flat"
     icon:ClearAllPoints()
-    if apart and (n == 9 or n == 10) then
+    if n <= 4 then
+        icon:SetShown(kind ~= "pads")
+        icon.back:SetShown(kind ~= "pads")
+    end
+    if apart and (n == 9 or n == 10 or (kind == "pads" and n >= 11)) then
         icon:SetPoint("BOTTOM", outline, "TOP", 0, 1)
     elseif kind == "bars" and n == 11 then
         icon:SetPoint("LEFT", outline, "RIGHT", 2, 0)
     elseif kind == "bars" and n == 12 then
         icon:SetPoint("RIGHT", outline, "LEFT", -2, 0)
-    elseif kind == "pads" and n == 11 then
-        icon:SetPoint("TOPRIGHT", outline, "BOTTOMRIGHT", 0, -1)
-    elseif kind == "pads" and n == 12 then
-        icon:SetPoint("TOPLEFT", outline, "BOTTOMLEFT", 0, -1)
     elseif n <= 4 then
         icon:SetPoint("TOPLEFT", outline, "TOPLEFT", -4, 4)
     else
@@ -654,13 +664,13 @@ local function makeLabel(button, n)
     return label
 end
 
--- The trigger pictures and the key's name. anchors: the bar's first button, its eighth, Select and
+-- The trigger pictures and the key's name, on a row. anchors: the bar's first button, its eighth and
 -- its last.
 local function makeTag(info, anchors)
     local tag = CreateFrame("Frame", nil, UIParent)
     tag:SetFrameStrata("MEDIUM")
     tag:SetFrameLevel(605)
-    tag.first, tag.eighth, tag.select, tag.last = unpack(anchors)
+    tag.first, tag.eighth, tag.last = unpack(anchors)
     tag.word = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     tag.word:SetText(info.tag)
     tag.icons = {}
@@ -671,35 +681,25 @@ local function makeTag(info, anchors)
     return tag
 end
 
--- Under a pad, below the pictures of its Select and Start. On a row, at its outer end, the word on top: the end of an Action
--- Bar is its eighth button, of a flat one its twelfth.
+-- On a row, at its outer end, the word on top: the end of an Action Bar is its eighth button, of a flat
+-- one its twelfth.
 local function placeTag(tag, info, kind)
-    local count, pads = #info.triggers, kind == "pads"
-    local size = (pads and 20) or (count == 1 and 24) or 15
+    local count = #info.triggers
+    local size = (count == 1 and 24) or 15
     tag:ClearAllPoints()
     tag.word:ClearAllPoints()
-    if pads then
-        tag:SetSize(100, 20)
-        tag:SetPoint("TOP", tag.select, "BOTTOMRIGHT", 1, -19)
-        tag.word:SetPoint("CENTER", count * size / 2, 0)
+    tag:SetSize(26, 44)
+    if info.left then
+        tag:SetPoint("RIGHT", tag.first, "LEFT", -2, 0)
+        tag.word:SetPoint("TOPRIGHT", 0, 0)
     else
-        tag:SetSize(26, 44)
-        if info.left then
-            tag:SetPoint("RIGHT", tag.first, "LEFT", -2, 0)
-            tag.word:SetPoint("TOPRIGHT", 0, 0)
-        else
-            tag:SetPoint("LEFT", kind == "bars" and tag.eighth or tag.last, "RIGHT", 2, 0)
-            tag.word:SetPoint("TOPLEFT", 0, 0) -- a long word grows away from the bar
-        end
+        tag:SetPoint("LEFT", kind == "bars" and tag.eighth or tag.last, "RIGHT", 2, 0)
+        tag.word:SetPoint("TOPLEFT", 0, 0) -- a long word grows away from the bar
     end
     for i, icon in ipairs(tag.icons) do
         icon:ClearAllPoints()
         icon:SetSize(size, size)
-        if pads then
-            icon:SetPoint("RIGHT", tag.word, "LEFT", -(count - i) * size - 2, 0)
-        else
-            icon:SetPoint("BOTTOM", 0, (count - i) * size)
-        end
+        icon:SetPoint("BOTTOM", 0, (count - i) * size)
     end
 end
 
@@ -926,7 +926,7 @@ local function build()
         raiseWith(_G[info.bar], layer)
         if info.triggers then
             tags[layer] = makeTag(info, { _G[info.button .. 1], _G[info.button .. 8],
-                _G[info.button .. (BAR_SIZE - 1)], _G[info.button .. BAR_SIZE] })
+                _G[info.button .. BAR_SIZE] })
         end
     end
     -- Inspect: opens the target's menu. Only a secure button may do that without tainting the menu.
@@ -956,7 +956,7 @@ local function build()
         for n, catcher in pairs(clicks[layer]) do
             Standard.Clusters.SetClick(layer, n, catcher)
         end
-        backdrops[layer] = Standard.Clusters.Backdrop(layer)
+        shapes[layer] = Standard.Clusters.Shapes(layer)
     end
     -- With a menu open, clicking Cancel closes it.
     if clicks[1][7] then
@@ -1311,7 +1311,7 @@ local function setup()
     local who, kind = UnitName("player"), layoutKey()
     db.arranged = db.arranged or {}
     local editor = EditModeManagerFrame
-    local wanted = Standard.LAYOUT_VERSION .. " " .. Standard.LAYOUT_NAMES[kind]
+    local wanted = Standard.LAYOUT_VERSIONS[kind] .. " " .. Standard.LAYOUT_NAMES[kind]
     if db.arranged[who] ~= wanted and editor and editor.layoutInfo and not editor:IsShown() then
         db.arranged[who] = wanted -- before: changing the layout brings us back here
         turnBarsOn()
