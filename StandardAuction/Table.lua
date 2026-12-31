@@ -91,8 +91,9 @@ function ns.Table(parent, spec)
         head.arrow = head:CreateTexture(nil, "OVERLAY")
         head.arrow:SetAtlas("auctionhouse-ui-sortarrow", true)
         head.arrow:SetPoint("LEFT", head:GetFontString(), "RIGHT", 3, 0)
-        head.standardWord = function() return "Sort by " .. col[2]:lower() end
+        head.standardWord = function() return "Sort" end
         head.standardX, head.standardTrigger = spec.x, spec.trigger
+        head.standardByTrigger = true
         head:SetScript("OnClick", function(self)
             local by, down = sorting()
             local saved = ns.Note()

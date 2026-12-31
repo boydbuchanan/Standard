@@ -125,16 +125,6 @@ g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
 check("resizes when combat ends", near(g.scale, 0.9 * 1.3))
 
-lua, g, fire = load_addon({"mode": "big", "bigSize": 1.2, "compactSize": 0.9, "sizes": 2, "view": "active",
-                           "barScale": 1.3, "combatMode": "compact", "extra": 1})
-db = g.StandardDB
-check("Big's size carries over if Big was in use",
-      near(g.scale, 0.64 * 1.2) and db.size == 1.2 and db.mode is None and db.bigSize is None)
-check("drops old settings, keeps unknown ones", db.barScale is None and db.combatMode is None and db.extra == 1)
-check("and the view is kept", db.view == "active")
-lua, g, fire = load_addon({"mode": "compact", "bigSize": 1.5, "compactSize": 0.9, "sizes": 2})
-check("else Compact's", near(g.scale, 0.64 * 0.9) and g.StandardDB.size == 0.9)
-
 code = [line.split("--")[0] for line in source.splitlines()]
 for word in ("CreateAnimationGroup", "MainActionBar", "MultiBar", "PetActionBar", "StanceBar"):
     check("code never mentions " + word, all(word not in line for line in code))

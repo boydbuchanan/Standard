@@ -277,14 +277,15 @@ local function build()
             count = function(line) return line.on end,
         },
         saved = "bag", x = searchAgain, trigger = "Sort and refresh",
-        word = function() return "Sell it" end,
+        word = function() return "Sell" end,
         click = sell, tip = tip,
         changed = function() refresh() end,
     })
 
     again = CreateFrame("Button", "StandardAuctionBagRefresh", panel, "RefreshButtonTemplate")
     again:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -33)
-    again.standardWord = function() return "Refresh prices" end
+    again.standardWord = function() return "Refresh" end
+    again.standardByTrigger = true -- a trigger goes to it (Standard's Focus.lua)
     again:SetScript("OnClick", function()
         prices, asked, silent, others, other = {}, nil, nil, {}, nil
         ask()

@@ -1,12 +1,15 @@
 """Draws our own small pictures, in Standard/Media: the mouse ones the bars use
-(mouse-{left,right,back,forward}.tga) and the arrowhead round the grid menus (arrow.tga).
+(mouse-{left,right,back,forward}.tga), the arrowhead on the arms of the D-pad menus (arrow.tga), the
+plate with its raised D-pad under them in two sizes (dpad.tga, dpad-large.tga), the tab their title
+stands on (tab.tga), the raised slab under the spellbook's rows (raised.tga) and the glow round what is
+in use (glow.tga).
 
 Run from the project folder:  python tools/make_icons.py [preview.png]
 """
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 OUT = Path(__file__).resolve().parent.parent / "Standard" / "Media"
 SIZE, BIG = 32, 256  # drawn large, then shrunk for smooth edges
@@ -51,6 +54,99 @@ def arrowhead():
     return image.resize((SIZE, SIZE), Image.LANCZOS)
 
 
+class Raised:
+    """A picture measured in the game's units from its middle, with shapes standing off it: the D-pad's
+    cross and the slab under a row. The colours are those of the game's round flyout."""
+
+    def __init__(self, across, size):
+        self.size, self.unit = size, size / across
+        self.image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+
+    def mask(self, boxes):
+        m = Image.new("L", (self.size, self.size), 0)
+        d = ImageDraw.Draw(m)
+        for x0, y0, x1, y1, r in boxes:
+            d.rounded_rectangle([self.size / 2 + v * self.unit for v in (x0, y0, x1, y1)], r * self.unit, fill=255)
+        return m
+
+    def shift(self, m, by_x, by_y):
+        out = Image.new("L", m.size, 0)
+        out.paste(m, (int(by_x * self.unit), int(by_y * self.unit)))
+        return out
+
+    def blur(self, m, by):
+        return m.filter(ImageFilter.GaussianBlur(by * self.unit))
+
+    def paint(self, m, colour):
+        layer = Image.new("RGBA", self.image.size, colour[:3] + (0,))
+        layer.putalpha(m.point(lambda v: v * colour[3] // 255))
+        self.image.alpha_composite(layer)
+
+    def edge(self, m, by_x, by_y, soft):
+        """The strip of m along one side: what moving it that far uncovers."""
+        return ImageChops.multiply(self.blur(ImageChops.subtract(m, self.shift(m, by_x, by_y)), soft), m)
+
+    def plate(self, half, radius=18, shadow=False):
+        """The dark plate with its thin ring, half as wide as half."""
+        def square(inset):
+            side = half - inset
+            return self.mask([(-side, -side, side, side, radius - inset)])
+
+        if shadow:
+            self.paint(self.blur(self.shift(square(0), 1, 1.5), 2), (0, 0, 0, 100))
+        self.paint(square(0), (10, 8, 7, 255))      # a dark edge
+        self.paint(square(1.2), (104, 94, 86, 255))  # a thin ring
+        self.paint(square(2.8), (20, 16, 14, 248))   # darker than what is raised off it
+
+    def raise_(self, shape):
+        self.paint(self.blur(self.shift(shape, 1, 1.5), 1), (0, 0, 0, 150))
+        self.paint(shape, (70, 60, 54, 255))
+        self.paint(self.edge(shape, 1.6, 1.6, 0.4), (176, 160, 140, 210))  # lit along the top and left
+        self.paint(self.edge(shape, -1.4, -1.4, 0.4), (14, 10, 8, 180))    # shaded along the bottom and right
+
+
+def dpad(across, pixels, half, arm, reach):
+    """A plate with a D-pad raised off it, its arms running out over the plate's border. In the game's
+    units: the picture's width, the plate's half width, an arm's, and how far an arm reaches."""
+    art = Raised(across, 4 * pixels)
+    art.plate(half, shadow=True)
+    art.raise_(art.mask([(-arm, -reach, arm, reach, 7), (-reach, -arm, reach, arm, 7)]))
+    return art.image.resize((pixels, pixels), Image.LANCZOS)
+
+
+def tab():
+    """A small plate, 32 across, that the game cuts in nine for the title's tab (Standard.TitleTab)."""
+    art = Raised(32, 512)
+    art.plate(16, radius=9)
+    return art.image.resize((64, 64), Image.LANCZOS)
+
+
+def slab():
+    """One raised square, 32 across, that the game cuts in nine and stretches (Standard.Raised)."""
+    art = Raised(32, 512)
+    art.raise_(art.mask([(-13, -13, 13, 13, 9)]))
+    return art.image.resize((64, 64), Image.LANCZOS)
+
+
+def glow():
+    """The gold glow round what is in use: 40 across, round a square of 26 with rounded corners, the
+    game cutting it in nine (Standard.Glow). How strong it is, unit by unit outwards from the edge."""
+    strength = [0.3, 0.6, 0.45, 0.3, 0.18, 0.09, 0.04, 0.0]
+    pixels, across, half, radius = 128, 40, 13, 6
+    image = Image.new("RGBA", (pixels, pixels), (255, 204, 51, 0))
+    for y in range(pixels):
+        for x in range(pixels):
+            dx = abs((x + 0.5) * across / pixels - across / 2) - (half - radius)
+            dy = abs((y + 0.5) * across / pixels - across / 2) - (half - radius)
+            out = (max(dx, 0) ** 2 + max(dy, 0) ** 2) ** 0.5 + min(max(dx, dy), 0) - radius
+            if out > 0:
+                at = max(out - 0.5, 0)
+                n = min(int(at), len(strength) - 2)
+                a = strength[n] + (strength[n + 1] - strength[n]) * min(at - n, 1)
+                image.putpixel((x, y), (255, 204, 51, round(255 * a * min(out * pixels / across, 1))))
+    return image
+
+
 icons = {name: mouse(name) for name in ("left", "right", "back", "forward")}
 OUT.mkdir(exist_ok=True)
 for name, image in icons.items():
@@ -65,4 +161,9 @@ if len(sys.argv) > 1:
         sheet.paste(small, (i * 140 + 58, 146), small)
     sheet.save(sys.argv[1])
 arrowhead().save(OUT / "arrow.tga", compression=None)
-print("wrote arrow.tga,", ", ".join(f"mouse-{n}.tga" for n in icons))
+dpad(180, 256, 82, 27, 83).save(OUT / "dpad.tga", compression=None)
+dpad(270, 512, 126, 40, 127).save(OUT / "dpad-large.tga", compression=None)
+tab().save(OUT / "tab.tga", compression=None)
+slab().save(OUT / "raised.tga", compression=None)
+glow().save(OUT / "glow.tga", compression=None)
+print("wrote dpad.tga, dpad-large.tga, tab.tga, raised.tga, glow.tga, arrow.tga,", ", ".join(f"mouse-{n}.tga" for n in icons))

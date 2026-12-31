@@ -1,7 +1,8 @@
 -- Standard: the anchor addon.
 -- Owns the display choices and the saved settings the other addons read:
 --   * Size: how big the interface is.
---   * Action Pads / Action Bars: the four bars drawn as controllers, or as the game's rows.
+--   * Action Pads / Action Bars / Flat: the four bars drawn as controllers, in two lines, or as the
+--     game's rows.
 --   * All / Active: all four of them, or only the one being held.
 --
 -- The size is your own UI scale times a percentage. The whole interface is scaled as one piece
@@ -29,7 +30,7 @@ Standard.commands = {}   -- other files in this addon add "/std <word>" commands
 
 local SIZE = { default = 1, min = 0.8, max = 1.5 } -- in tenths, shown as percentages
 local VIEWS = { all = "All", active = "Active" }
-local KINDS = { pads = "Action Pads", bars = "Action Bars" } -- what the four bars are drawn as
+local KINDS = { pads = "Action Pads", bars = "Action Bars", flat = "Flat" } -- what the four bars are drawn as
 local CLOSE = 0.0005                -- scales closer than this are the same
 
 local db
@@ -101,7 +102,7 @@ function Standard.SetView(view)
     return true
 end
 
--- "pads" or "bars". In a fight it follows when the fight ends.
+-- "pads", "bars" or "flat". In a fight it follows when the fight ends.
 function Standard.SetKind(kind)
     if not db or not KINDS[kind] then
         return false
@@ -136,7 +137,7 @@ SlashCmdList["STANDARD"] = function(msg)
     end
     say(math.floor(db.size * 100 + 0.5) .. "%, " .. KINDS[db.kind] .. ", " .. VIEWS[db.view]
         .. "   (/std size " .. SIZE.min * 100 .. " to " .. SIZE.max * 100
-        .. " | pads | bars | all | active | layout | keys | actions | move)")
+        .. " | pads | bars | flat | all | active | layout | keys | actions | move)")
     if changed and InCombatLockdown() then
         say("The size will change after combat.")
     end
@@ -147,21 +148,12 @@ end
 local function load()
     StandardDB = StandardDB or {}
     db = StandardDB
-    -- There were two sizes, Compact and Big: the one in use carries over.
-    if not db.size then
-        db.size = db.mode == "big" and db.bigSize or db.compactSize
-    end
     db.size = validSize(tonumber(db.size)) or SIZE.default
-    db.mode, db.compactSize, db.bigSize, db.sizes = nil, nil, nil, nil
     if not VIEWS[db.view] then
         db.view = "all"
     end
     if not KINDS[db.kind] then
         db.kind = "pads"
-    end
-    -- Settings left over from the versions that resized other things.
-    for _, key in ipairs({ "scaling", "barScale", "barCombat", "combatGrow", "combatMode", "barReport" }) do
-        db[key] = nil
     end
 end
 

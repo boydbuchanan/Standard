@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates Standard, Standard Bags and Standard Context for World of Warcraft Forever on Linux (a Steam
+# Installs or updates Standard and the addons that come with it for World of Warcraft Forever on Linux (a Steam
 # Machine or Steam Deck, where the game runs under Proton, perhaps on another drive).
 #
 #   bash install-standard.sh                       find the game and install the latest release

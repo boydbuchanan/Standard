@@ -70,45 +70,39 @@ function Standard.GridSize(columns, rows, lines)
         GRID.top + (rows - 1) * GRID.pitchY + GRID.cell + GRID.name + lines * GRID.line + GRID.bottom
 end
 
--- How strong the glow is, ring by ring outwards from the square's edge.
-local GLOW = { 0.3, 0.6, 0.45, 0.3, 0.18, 0.09, 0.04 }
+local MEDIA = "Interface\\AddOns\\Standard\\Media\\" -- tools/make_icons.py draws these
 
--- The gold glow round the square or action button in use, the same on every side. It is drawn here
--- because the game's own glow picture is bright on two sides only. It lies outside frame, and comes
--- back as a frame of its own to show and hide.
+-- Fills frame with one of our pictures cut in nine, so it can be any size. edge: of its size (32), the
+-- corner that keeps its shape; spill: the margin of shadow or glow, which reaches past the frame.
+local function cutInNine(frame, file, edge, spill, size, layer, blend)
+    local cut = edge / (size or 32)
+    local columns = { { 0, cut, "LEFT", -spill, "LEFT", edge - spill },
+        { cut, 1 - cut, "LEFT", edge - spill, "RIGHT", spill - edge },
+        { 1 - cut, 1, "RIGHT", spill - edge, "RIGHT", spill } }
+    local rows = { { 0, cut, "TOP", spill, "TOP", spill - edge },
+        { cut, 1 - cut, "TOP", spill - edge, "BOTTOM", edge - spill },
+        { 1 - cut, 1, "BOTTOM", edge - spill, "BOTTOM", -spill } }
+    for _, y in ipairs(rows) do
+        for _, x in ipairs(columns) do
+            local texture = frame:CreateTexture(nil, layer or "BACKGROUND")
+            texture:SetTexture(MEDIA .. file)
+            if blend then
+                texture:SetBlendMode(blend)
+            end
+            texture:SetTexCoord(x[1], x[2], y[1], y[2])
+            texture:SetPoint("TOPLEFT", frame, y[3] .. x[3], x[4], y[4])
+            texture:SetPoint("BOTTOMRIGHT", frame, y[5] .. x[5], x[6], y[6])
+        end
+    end
+end
+
+--- The gold glow round the square or action button in use, the same on every side, with rounded
+--- corners. It is our own picture because the game's glow is bright on two sides only. It lies outside
+--- frame, and comes back as a frame of its own to show and hide.
 function Standard.Glow(frame)
     local glow = CreateFrame("Frame", nil, frame)
     glow:SetAllPoints(frame)
-    local function corner(alpha, point, x, y)
-        local dot = glow:CreateTexture(nil, "OVERLAY")
-        dot:SetColorTexture(1, 0.8, 0.2, alpha / 2) -- fainter, which rounds the glow off
-        dot:SetBlendMode("ADD")
-        dot:SetSize(1, 1)
-        dot:SetPoint("CENTER", glow, point, x, y)
-    end
-    local function strip(alpha, from, fromX, fromY, to, toX, toY, height)
-        local line = glow:CreateTexture(nil, "OVERLAY")
-        line:SetColorTexture(1, 0.8, 0.2, alpha)
-        line:SetBlendMode("ADD")
-        line:SetPoint(from, glow, from, fromX, fromY)
-        line:SetPoint(to, glow, to, toX, toY)
-        if height then
-            line:SetHeight(1)
-        else
-            line:SetWidth(1)
-        end
-    end
-    for i, alpha in ipairs(GLOW) do
-        local out, at = i - 1, i - 0.5 -- how far outside, and the middle of the ring
-        strip(alpha, "TOPLEFT", -out, out + 1, "TOPRIGHT", out, out + 1, true)
-        strip(alpha, "BOTTOMLEFT", -out, -out - 1, "BOTTOMRIGHT", out, -out - 1, true)
-        strip(alpha, "TOPLEFT", -out - 1, out, "BOTTOMLEFT", -out - 1, -out)
-        strip(alpha, "TOPRIGHT", out + 1, out, "BOTTOMRIGHT", out + 1, -out)
-        corner(alpha, "TOPLEFT", -at, at)
-        corner(alpha, "TOPRIGHT", at, at)
-        corner(alpha, "BOTTOMLEFT", -at, -at)
-        corner(alpha, "BOTTOMRIGHT", at, -at)
-    end
+    cutInNine(glow, "glow", 13, 7, 40, "OVERLAY", "ADD")
     return glow
 end
 
@@ -150,10 +144,11 @@ function Standard.GridSquare(button, size)
     button.name:SetWordWrap(false) -- a long name is cut short, never run into the next one
 end
 
--- column and row count from 0, from the top left of window.
-function Standard.GridPlace(button, window, column, row)
+-- column and row count from 0, from the top left of window. top: how far down the first row is, where
+-- there is no title bar above it.
+function Standard.GridPlace(button, window, column, row, top)
     button:SetPoint("TOPLEFT", window, "TOPLEFT", GRID.side + column * GRID.pitchX,
-        -(GRID.top + row * GRID.pitchY))
+        -((top or GRID.top) + row * GRID.pitchY))
 end
 
 -- One button of a set of which one is chosen: the game's red button for that one, and for the rest the
@@ -203,6 +198,97 @@ function Standard.InputBorder(parent)
     fill("R", tr, "BOTTOMLEFT", br, "TOPRIGHT")
     fill("M", tl, "BOTTOMRIGHT", br, "TOPLEFT")
     return frame
+end
+
+--- A raised slab behind whatever belongs together, in the look of the D-pad's cross. Returns a frame to
+--- place and size; its pieces follow.
+function Standard.Raised(parent)
+    local frame = CreateFrame("Frame", nil, parent)
+    frame:SetFrameLevel(parent:GetFrameLevel()) -- behind the squares on it
+    cutInNine(frame, "raised", 14, 3)
+    return frame
+end
+
+-- The D-pad -----------------------------------------------------------------
+
+--- The measures of the D-pad under a menu's squares, from its middle. small: icons only; otherwise
+--- there is room for a name under each square, at the grid's own spacing.
+function Standard.DPad(small)
+    if small then
+        return { small = true, file = "dpad", picture = 180, plate = 164, pitch = 50, cell = 40, corner = 34,
+            out = 0, name = 0, arrow = 11, at = 76 }
+    end
+    local scale = GRID.pitchX / 76
+    return { file = "dpad-large", picture = 270 * scale, plate = 252 * scale, pitch = GRID.pitchX, cell = GRID.cell,
+        corner = 40, out = 4, name = 14, arrow = 14, at = 117 * scale }
+end
+
+--- The plate with the D-pad on it. about: from Standard.DPad. The caller places its middle.
+function Standard.DPadPlate(parent, about)
+    local plate = parent:CreateTexture(nil, "BACKGROUND")
+    plate:SetTexture(MEDIA .. about.file)
+    plate:SetSize(about.picture, about.picture)
+    return plate
+end
+
+-- The squares an arrow points to, numbered 1-9 in reading order, and which way each is.
+local ARROWS = { [2] = { 0, 1 }, [4] = { -1, 0 }, [6] = { 1, 0 }, [8] = { 0, -1 } }
+
+--- The arrows on the ends of the D-pad's arms, by the square each points to. x, y: from frame's top
+--- left to the middle of the D-pad.
+function Standard.DPadArrows(frame, about, x, y)
+    local list = {}
+    for square, way in pairs(ARROWS) do
+        local picture = frame:CreateTexture(nil, "ARTWORK")
+        picture:SetTexture(MEDIA .. "arrow") -- points up
+        picture:SetSize(about.arrow, about.arrow)
+        picture:SetVertexColor(0.95, 0.83, 0.55)
+        picture:SetPoint("CENTER", frame, "TOPLEFT", x + way[1] * about.at, -y + way[2] * about.at)
+        picture:SetRotation(math.atan2(-way[1], way[2]))
+        list[square] = picture
+    end
+    return list
+end
+
+local TAB_UP, TAB_UNDER = 22, 8 -- a title's tab: what shows of it, and what the D-pad hides
+
+--- The height a title's tab takes above its D-pad.
+Standard.TITLE_TAB = TAB_UP
+
+--- A title on a small tab standing on the D-pad. level: under the plate's, which hides the tab's foot.
+--- top: the D-pad's top edge is this far below the top of anchor. Returns a frame: SetTitle(text).
+function Standard.TitleTab(parent, level, anchor, top)
+    local tab = CreateFrame("Frame", nil, parent)
+    tab:SetFrameLevel(level)
+    cutInNine(tab, "tab", 12, 0)
+    tab:SetPoint("BOTTOM", anchor, "TOP", 0, -top - TAB_UNDER)
+    tab.text = tab:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    tab.text:SetPoint("TOP", tab, "TOP", 0, -6)
+    function tab:SetTitle(text)
+        self.text:SetText(text)
+        self:SetSize(self.text:GetStringWidth() + 24, TAB_UP + TAB_UNDER)
+    end
+    return tab
+end
+
+local MINI, ROUND = 0.6, 18 -- a D-pad's side tabs, small; and its round corner, which they start below
+
+--- A small tab on the D-pad's right edge, for a menu of two pages or more. top: as for TitleTab.
+function Standard.MiniTab(button, anchor, top, index, icon, label)
+    Standard.SideTab(button, anchor, index, icon, label)
+    button:SetScale(MINI)
+    button:ClearAllPoints() -- on the straight of the D-pad's edge, not where a window's start
+    button:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 0, -(top + ROUND) / MINI - (index - 1) * button:GetHeight())
+end
+
+--- Standard.TabSelected for one of those.
+function Standard.MiniSelected(sheet, button)
+    local texture = Standard.TabSelected(sheet, button)
+    local art = C_Texture.GetAtlasInfo("common-sidetab-selected")
+    if art then
+        texture:SetSize(art.width * MINI, art.height * MINI)
+    end
+    return texture
 end
 
 -- A title that belongs to one page of a window: it is where the window's own title is, and shows with
@@ -298,11 +384,42 @@ function Standard.CloseButton(button, window)
     button:SetHighlightAtlas("RedButton-Highlight", "ADD")
 end
 
+-- The shoulders' pictures at the two ends of a window's tabs, as the game's controller screens have
+-- them, so the bar of prompts need not say what they do. Returns a frame: Place(first, last, across)
+-- puts them by the end tabs (across: a row of tabs, not a column).
+function Standard.ShoulderMarks(parent)
+    local marks = CreateFrame("Frame", nil, parent)
+    marks:SetAllPoints()
+    local before, after = marks:CreateTexture(nil, "OVERLAY"), marks:CreateTexture(nil, "OVERLAY")
+    before:SetSize(24, 24)
+    after:SetSize(24, 24)
+    function marks:Place(first, last, across)
+        before:SetAtlas(Standard.PadIcon(9))
+        after:SetAtlas(Standard.PadIcon(10))
+        before:ClearAllPoints()
+        after:ClearAllPoints()
+        if across then
+            before:SetPoint("RIGHT", first, "LEFT", -2, 0)
+            after:SetPoint("LEFT", last, "RIGHT", 2, 0)
+        else
+            before:SetPoint("BOTTOM", first, "TOP", -3, 2)
+            after:SetPoint("TOP", last, "BOTTOM", -3, -2)
+        end
+        self:Show()
+    end
+    return marks
+end
+
 local function tabArt(tab, layer, atlas)
     local texture = tab:CreateTexture(nil, layer)
     texture:SetAtlas(atlas, true)
     texture:SetPoint("CENTER")
     return texture
+end
+
+-- A picture by its name in the game's icon folder, or by the game's number for it.
+local function picturePath(icon)
+    return type(icon) == "number" and icon or ICONS .. icon
 end
 
 local TABS_FROM = 36 -- the first side tab, below the top of its window
@@ -325,7 +442,8 @@ function Standard.SideTab(button, window, index, icon, label)
     button:SetPoint("TOPLEFT", window, "TOPRIGHT", 0, -TABS_FROM - (index - 1) * height)
     tabArt(button, "BACKGROUND", "common-sidetab")
     local picture = button:CreateTexture(nil, "ARTWORK")
-    picture:SetTexture(ICONS .. icon)
+    button.picture, button.label = picture, label
+    picture:SetTexture(picturePath(icon))
     picture:SetTexCoord(0.03125, 0.96875, 0.03125, 0.96875)
     picture:SetSize(50, 50)
     picture:SetPoint("CENTER", -3, 0)
@@ -336,12 +454,18 @@ function Standard.SideTab(button, window, index, icon, label)
     tabArt(button, "HIGHLIGHT", "common-sidetab-hover")
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(label, 1, 1, 1)
+        GameTooltip:SetText(self.label, 1, 1, 1)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function()
         GameTooltip:Hide()
     end)
+end
+
+-- Another picture and name for a tab, where which tabs there are changes.
+function Standard.TabPicture(button, icon, label)
+    button.label = label
+    button.picture:SetTexture(picturePath(icon))
 end
 
 -- The gold edge of the tab in use. It belongs to sheet (that tab's page), so it shows with it.

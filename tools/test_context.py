@@ -204,7 +204,6 @@ ObjectiveTrackerFrame = { alpha = 1, SetAlpha = function(self, a) self.alpha = a
 EditModeManagerFrame = { shown = false, IsShown = function(self) return self.shown end }
 C_Timer = { NewTicker = function(every, fn) tickers[#tickers + 1] = { every = every, fn = fn } end }
 C_CVar = { SetCVar = function(name, value) cvar = name .. "=" .. value end }
-C_AddOns = { IsAddOnLoaded = function() return pins or false end }
 function UnitCanAttack(_, unit) return unit ~= "nameplate2" and unit ~= friendly end
 plates = { nameplate1 = {}, nameplate2 = {}, nameplate3 = {} }
 C_NamePlate = { GetNamePlateForUnit = function(unit) return plates[unit] end }
@@ -289,11 +288,6 @@ check("only this region's quests, closest first; finished ones are one line, at 
       shown(lua) == "[10] Quest 2; - 0/6 Seeker; [10] Quest 1; - 0/1 Cats Eye Emerald; ? [10] Quest 5")
 check("headed by where you are", lua.eval("zoneTitle.text") == "The Barrens")
 check("the game's list is see-through", lua.eval("ObjectiveTrackerFrame.alpha") == 0)
-check("what was made of each quest is kept for tracing",
-      lua.eval("StandardContextDB.seen.zone") == "The Barrens"
-      and lua.eval("StandardContextDB.seen.quests[4].pointsAway") is True
-      and lua.eval("StandardContextDB.seen.quests[1].yards") == 400)
-
 asked = lua.globals().asked
 seconds(lua, 30)
 check("standing still, nothing is worked out again", lua.globals().asked == asked)
@@ -366,7 +360,7 @@ check("an area that reaches into this zone puts the quest under it",
 lua = load(OVER + "quests[1].areas = { { 0.85, 0.99 } }")
 seconds(lua, 3)
 check("one wholly over there stays under the neighbor",
-      lua.eval("StandardContextDB.seen.quests[1].over") == "Durotar" and order(lua)[:2] == [2, 5])
+      "Durotar" in headings(lua) and order(lua)[:2] == [2, 5])
 lua.execute('quests = { quests[1] } fire("QUEST_LOG_UPDATE")')
 seconds(lua, 1)
 check("nothing here, only the neighbor is named", headings(lua) == "Durotar@0")
@@ -423,7 +417,6 @@ check("out of both, nothing is washed", washed(lua) == 0)
 lua = load(BARRENS + "quests[1].areas = { { 0.55, 0.95 } }")
 seconds(lua, 3)
 check("outside, the nearest edge of an area counts, not the spot in the middle of it", order(lua)[0] == 1)
-check("kept for tracing", 40 < lua.eval("StandardContextDB.seen.quests[1].edge") < 80)
 
 lua = load(BARRENS + "quests[1].areas = { { 0.85, 0.95 }, { 0.43, 0.45 } }")
 seconds(lua, 3)
@@ -457,7 +450,7 @@ check("but after it", order(lua)[0] == 1)
 lua = load(BARRENS + "noProbe = true quests[1].areas = { { 0.4, 0.6 } }")
 seconds(lua, 3)
 check("if the game will not answer about areas, the spots still order the list",
-      order(lua) == [2, 1, 5] and lua.eval("StandardContextDB.seen.areas") is False)
+      order(lua) == [2, 1, 5])
 
 lua = load(BARRENS + "quests[1].item = 111 ")
 seconds(lua, 2)
@@ -559,28 +552,28 @@ def seen(class_name, distances):
 FAR = [8, 12, 18, 23, 29, 33, 38, 44]
 check("a warrior: charge, then a throw, neither up close", seen("WARRIOR", FAR) ==
       "10 red | <spell100> 15 white | <spell100> 20 white | <spell100> 25 white | <spell2764> 30 yellow | 35 red | 40 red"
-      " | 40+ red")
+      " | 45 red")
 check("a rogue: a throw, not up close", seen("ROGUE", FAR) ==
       "10 red | <spell2764> 15 yellow | <spell2764> 20 yellow | <spell2764> 25 yellow | <spell2764> 30 yellow | 35 red | 40 red"
-      " | 40+ red")
+      " | 45 red")
 check("a paladin: judgement close in", seen("PALADIN", FAR) ==
-      "<spell20271> 10 white | 15 red | 20 red | 25 red | 30 red | 35 red | 40 red | 40+ red")
+      "<spell20271> 10 white | 15 red | 20 red | 25 red | 30 red | 35 red | 40 red | 45 red")
 check("a hunter: shooting past 10, then a snipe to 45", seen("HUNTER", FAR + [50]) ==
       "10 red | <spell75> 15 yellow | <spell75> 20 yellow | <spell75> 25 yellow | <spell75> 30 yellow | <spell75> 35 yellow"
       " | <Ability_Hunter_SniperShot> 40 orange | <Ability_Hunter_SniperShot> 45 orange | 45+ red")
 check("a mage: instant, bolt, nuke", seen("MAGE", FAR) ==
       "<spell2136> 10 white | <spell2136> 15 white | <spell2136> 20 white | <spell133> 25 yellow"
-      " | <spell133> 30 yellow | <spell11366> 35 orange | 40 red | 40+ red")
+      " | <spell133> 30 yellow | <spell11366> 35 orange | 40 red | 45 red")
 for caster, instant, bolt in (("SHAMAN", 8042, 403), ("WARLOCK", 980, 686), ("PRIEST", 589, 585),
                               ("DRUID", 8921, 5176)):
     check("a %s: instant, then a bolt or wand" % caster.lower(), seen(caster, FAR) ==
           ("<spell{0}> 10 white | <spell{0}> 15 white | <spell{0}> 20 white | <spell{1}> 25 yellow"
-           " | <spell{1}> 30 yellow | 35 red | 40 red | 40+ red").format(instant, bolt))
+           " | <spell{1}> 30 yellow | 35 red | 40 red | 45 red").format(instant, bolt))
 check("every drawn picture offered is there", all(
     (ROOT / "StandardContext" / "Media" / ("range-%s.tga" % n)).exists()
     for n in "charge throw judgement instant bolt shoot nuke snipe".split()))
 
-# The Context tab: your class's attacks, and the pictures to pick from.
+# The Context tab: every range, and the pictures to pick from.
 keep, lua = lua, load(BARRENS + "class = 'HUNTER'")
 lua.execute('fire("NAME_PLATE_UNIT_ADDED", "nameplate1")')
 lua.execute("""
@@ -588,10 +581,10 @@ lua.execute("""
     sheet = CreateFrame("Frame")
     function sheet:GetParent() return {} end
     addedTab.build(sheet)
-    attacks, pictures = {}, {}
+    ranges, pictures = {}, {}
     for i = before + 2, #frames do
         local b = frames[i]
-        if b.choice then pictures[#pictures + 1] = b else attacks[#attacks + 1] = b end
+        if b.choice then pictures[#pictures + 1] = b else ranges[#ranges + 1] = b end
     end
     function press(b) b.scripts.OnEnter(b) b.scripts.OnClick(b) b.scripts.OnLeave(b) end
     function pick(title)
@@ -603,23 +596,54 @@ lua.execute("""
         for i, b in ipairs(list) do if b.mark.shown then out[#out + 1] = i end end
         return table.concat(out, ",")
     end
+    function on(n)
+        local t = ranges[n].icon.texture -- the stand-in answers with a function where none is set
+        return type(t) == "string" and t:match("[^\\\\]+$") or "-"
+    end
 """)
 check("the tab is Standard's to show", lua.eval("addedTab.title") == "Context")
-check("your class's attacks, each with the game's picture",
-      [lua.eval("attacks[%d].icon.texture" % i).split("\\")[-1] for i in (1, 2, 3)]
-      == ["Ability_MeleeDamage", "spell75", "Ability_Hunter_SniperShot"] and lua.eval("#attacks") == 3)
-check("the first is picked, its picture marked", lua.eval("marked(attacks)") == "1" and lua.eval("marked(pictures)") == "1")
-check("all the pictures, three lines of them", lua.eval("#pictures") == 26)
-lua.execute('press(attacks[2]) pick("Spell 2764")')
-check("another picture for shooting is shown and kept",
-      lua.eval("attacks[2].icon.texture") == "spell2764" and lua.eval("StandardContextDB.icons.shoot") == "spell2764"
-      and lua.eval("marked(attacks)") == "2")
-check("and is on the nameplate", at(18) == "<spell2764> 20/ffd100")
+
+
+def pictured():
+    return [lua.eval("on(%d)" % n) for n in range(1, int(lua.eval("#ranges")) + 1)]
+
+
+check("every range has a square, with the same picture as often as it reaches",
+      pictured() == ["Ability_MeleeDamage", "-"] + ["spell75"] * 5 + ["Ability_Hunter_SniperShot"] * 2)
+check("the first is picked, its picture marked",
+      lua.eval("marked(ranges)") == "1" and lua.eval("marked(pictures)") == "2")
+check("all the pictures, and none, three lines of them", lua.eval("#pictures") == 27)
+lua.execute('press(ranges[4]) pick("Spell 2764")')
+check("another picture on one range is shown and kept",
+      lua.eval("on(4)") == "spell2764" and lua.eval("StandardContextDB.pictures[20]") == "spell2764"
+      and lua.eval("marked(ranges)") == "4")
+check("on that range's nameplates alone", at(18) == "<spell2764> 20/ffd100" and at(23) == "<spell75> 25/ffd100")
 lua.execute('pick("Drawn: shoot")')
 check("one of ours too", at(18) == "<range-shoot> 20/ffd100")
 lua.execute('pick("Spell 75")')
-check("back to the game's, nothing is kept", lua.eval("StandardContextDB.icons.shoot") is None
+check("back to the one it came with, nothing is kept", lua.eval("StandardContextDB.pictures[20]") is None
       and at(18) == "<spell75> 20/ffd100")
+lua.execute('pick("No picture")')
+check("a range can have no picture, the yards alone",
+      lua.eval("on(4)") == "-" and at(18) == "20/ffd100" and lua.eval("marked(pictures)") == "1")
+lua.execute('press(ranges[2])')
+check("one with none shows that", lua.eval("marked(pictures)") == "1")
+lua.execute('pick("Spell 75")')
+check("and can be given one", at(8) == "<spell75> 10/ff3030")
+lua = keep
+lua.execute("away.nameplate1 = 23")
+
+# A class that reaches little still has every range.
+keep, lua = lua, load(BARRENS + "class = 'PALADIN'")
+lua.execute("""
+    local before = #frames
+    sheet = CreateFrame("Frame")
+    function sheet:GetParent() return {} end
+    addedTab.build(sheet)
+    squares = 0
+    for i = before + 2, #frames do if not frames[i].choice then squares = squares + 1 end end
+""")
+check("a paladin's window has all nine ranges", lua.eval("squares") == 9)
 lua = keep
 lua.execute("away.nameplate1 = 23")
 
@@ -631,10 +655,6 @@ seconds(lua, 1)
 check("a count kept as a percentage", marks(lua) == "nameplate1 40%% ! [%s]%s" % (RANGED, OTHER))
 lua.execute('fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")')
 check("it all goes with the nameplate", marks(lua) == OTHER[2:])
-lua.execute('pins = true fire("NAME_PLATE_UNIT_ADDED", "nameplate1")')
-check("where Forever Quest Pins marks them, only the count and distance are added",
-      marks(lua) == "nameplate1 40%% [%s]%s" % (RANGED, OTHER))
-
 print()
 print("all passed" if not failed else "%d FAILED" % failed)
 sys.exit(1 if failed else 0)

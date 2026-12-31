@@ -28,7 +28,8 @@ local function nothing() end
 local function widget()
     local w = { shown = true }
     w.SetDesaturated = nothing
-    w.SetPoint, w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing, nothing
+    w.SetAllPoints, w.SetHeight, w.SetWidth, w.SetSize = nothing, nothing, nothing, nothing
+    function w:SetPoint(point, _, relative) self.point, self.relative = point, relative end
     w.alpha = 1
     w.SetColorTexture, w.ClearAllPoints, w.SetSwipeTexture = nothing, nothing, nothing
     w.masks = {}
@@ -68,7 +69,8 @@ function CreateFrame(kind, name, parent, template)
         return t
     end
     function f:CreateFontString() local t = widget() self.strings[#self.strings + 1] = t return t end
-    f.SetFrameStrata, f.SetSize, f.RegisterForClicks = nothing, nothing, nothing
+    f.SetSize, f.RegisterForClicks = nothing, nothing
+    function f:SetFrameStrata(s) self.strata = s end
     function f:SetFrameLevel(l) self.level = l end
     function f:SetScale(s) self.scale = s end
     function f:CreateMaskTexture() return widget() end
@@ -201,6 +203,9 @@ SwingTimerOffHandFrame = gameFrame(true, nil, 0, 0, { system = 2, systemIndex = 
 SwingTimerRangedFrame = gameFrame(true, nil, 0, 0, { system = 2, systemIndex = 3 })
 PlayerCastingBarFrame = gameFrame(true, nil, 0, 0, { system = 3 })
 MainActionBar.BorderArt = gameFrame(false)
+-- As the game has it: the bar goes over everything while a spell is held.
+function MainActionBar:GetFrameStrata() return self.strata or "MEDIUM" end
+function MainActionBar:UpdateFrameStrata() self.strata = self.holding and "TOOLTIP" or "MEDIUM" end
 dividers = { gameFrame(false), gameFrame(false) }
 MainActionBar.HorizontalDividersPool = { EnumerateActive = function()
     local i = 0
@@ -458,7 +463,8 @@ check("and its buttons cannot be clicked", g.microButton.mouse is False)
 check("no buttons of ours are left in the corner",
       not [f for f in ours(g, kind="Button") if f.template is None and f.anchor is not None
            and g.rawequal(f.anchor, g.UIParent)]
-      and not [f for f in ours(g, template="SecureActionButtonTemplate") if f.attributes.type == "click"])
+      and not [f for f in ours(g, template="SecureActionButtonTemplate")
+               if f.attributes.type == "click" and f.name != "StandardSpellbookButton"])  # never seen
 
 
 def in_menu_bar():
@@ -638,12 +644,6 @@ lua.execute('units.target = nil pressWrapped(theFriend) inCombat, group, units =
 check("in a fight it steps the same way", order == ["party1", "party2", "player"]
       and friend.attributes.unit == "player")
 
-lua2, g2, _ = load_addon(before='StandardDB = { keysVersion = { account = 8 }, arranged = { Tester = true } } '
-                                'for _, key in ipairs({ "9", "BUTTON4", "PADLSHOULDER" }) do '
-                                'binds[key] = "TARGETNEARESTFRIEND" end')
-check("a shoulder an earlier version set up is moved to the new targeting",
-      [g2.binds[k] for k in ("9", "BUTTON4", "PADLSHOULDER")] == ["CLICK StandardFriendButton:LeftButton"] * 3)
-
 check("cancel and jump press the game's buttons down and up",
       text["ActionButton7"] == f"/click {GAMEBAR}7 LeftButton 1\n/click {GAMEBAR}7 LeftButton 0"
       and text["ActionButton8"] == f"/click {GAMEBAR}8 LeftButton 1\n/click {GAMEBAR}8 LeftButton 0")
@@ -662,7 +662,7 @@ check("window keys on the icons, but none on the Bags button, which has its numb
 check("with the right trigger, professions and the spellbook; with both, talents and the character",
       [text[name] for name in ("MultiBarBottomRightButton11", "MultiBarBottomRightButton12",
                                "MultiBarRightButton11", "MultiBarRightButton12")]
-      == ["/click %s LeftButton" % name for name in ("ProfessionMicroButton", "SpellbookMicroButton", "TalentMicroButton",
+      == ["/click %s LeftButton" % name for name in ("ProfessionMicroButton", "StandardSpellbookButton", "TalentMicroButton",
                                         "CharacterMicroButton")])
 
 # A slot holding one of our menu macros shows the game's key for that window, not the macro's name.
@@ -716,6 +716,16 @@ check("X, Y and B are taken too, on either kind of key",
       all("Pick another" in g.target(1, k) for k in ("PAD3", "PAD4", "PAD2", "5", "6", "7")))
 check("a trigger frees the face buttons", g.target(4, "PAD1") == "MultiBarRightButton8 LT + RT + A")
 check("other keys are no button", g.target(1, "Q") == "nothing" and g.target(1, "ESCAPE") == "nothing")
+
+lua.execute("""
+    MultiBarBottomLeftButton3.action, MultiBarRightButton5.action = 27, 41
+    function triggers(slot)
+        return table.concat(Standard.TriggersFor(function(s) return s == slot end), "+")
+    end
+""")
+check("which triggers reach a slot: LT's, both, and none for what is on no bar",
+      (g.triggers(27), g.triggers(41), g.triggers(99)) == ("13", "13+14", ""))
+lua.execute("MultiBarBottomLeftButton3.action, MultiBarRightButton5.action = nil, nil")
 
 # A slot holding Interact, Inspect, Cancel or Jump is drawn with the game's controller picture.
 lua.execute("""
@@ -959,9 +969,9 @@ slash = g.SlashCmdList["STANDARD"]
 check("from the last version: Pads get a layout of their own, and Standard is not yet touched",
       g.added == 4 and g.wrote.layouts[4].layoutName == "Standard Pads" and len(anchors(g.wrote.layouts[3])) == 0)
 g.wrote = None
-slash("bars")
+slash("flat")
 rows = anchors(g.wrote.layouts[3])
-check("Action Bars goes back to Standard, written as the rows were arranged",
+check("Flat goes back to Standard, written as the rows were arranged",
       g.wrote.activeLayout == 3 and g.activated == 3 and len(g.wrote.layouts) == 4
       and rows[(0, 1)][:3] == ("TOPLEFT", "MainStatusTrackingBarContainer", "BOTTOMLEFT")
       and settings_of(g.wrote.layouts[3], 0, 1)[1] == 1)
@@ -971,7 +981,7 @@ lua.execute("stored[1].systems[1].anchorInfo.offsetX = 33")  # moved by hand in 
 g.wrote, g.activated = None, None
 slash("pads")
 check("choosing Pads again only chooses their layout", g.wrote is None and g.activated == 4)
-slash("bars")
+slash("flat")
 check("and what you moved is still there", g.wrote is None and g.activated == 3
       and lua.eval("stored[1].systems[1].anchorInfo.offsetX") == 33)
 slash("layout")
@@ -1028,6 +1038,24 @@ check("the one not needing a trigger is full size, the others smaller",
 check("face buttons are round, the rest square",
       "circleslot" in g.ActionButton5.normal and "squareslot" in g.ActionButton1.normal
       and "squareslot" in g.ActionButton9.normal and len(dict(g.ActionButton5.icon.masks)) == 1)
+
+
+def badges(n):
+    """Where the controller's picture and the mouse's sit on button n of the main bar."""
+    button = g["ActionButton" + str(n)]
+    outline = [f for f in g.frames.values() if f.anchor is not None and f.icon is not None
+               and g.rawequal(f.anchor, button)][0]
+    mouse = [f for f in g.frames.values() if f.mouse is not None and f.anchor is not None
+             and g.rawequal(f.anchor, button)][0].mouse
+    return (outline.icon.point, outline.icon.relative), (mouse.point, mouse.relative)
+
+
+check("on a pad the shoulders are square, Select and Start round",
+      all("squareslot" in g["ActionButton" + str(n)].normal for n in (9, 10))
+      and all("circleslot" in g["ActionButton" + str(n)].normal for n in (11, 12)))
+check("its shoulders' pictures are over them, Select's and Start's underneath",
+      badges(9)[0] == ("BOTTOM", "TOP") and badges(11)[0] == ("TOPRIGHT", "BOTTOMRIGHT")
+      and badges(12)[0] == ("TOPLEFT", "BOTTOMLEFT"))
 g.ActionButton5.UpdateButtonArt(g.ActionButton5)
 check("and stay so when the game redraws them", "circleslot" in g.ActionButton5.normal)
 hold(2, shift=True)
@@ -1069,6 +1097,52 @@ check("and follow when it ends", is_on("ActionButton1", "MainActionBar", -131, 0
 
 slash("bars")
 ticker.scripts.OnUpdate(ticker, 0.25)
+BOTH_WAYS = tuple(zip(PREFIXES, ("MainActionBar", "MultiBarBottomLeft", "MultiBarBottomRight", "MultiBarRight")))
+SHAPE = ((1, -188, -23), (4, -47, -23), (5, 47, -23), (8, 188, -23), (9, -188, 24), (10, 188, 24), (11, -47, 24),
+         (12, 47, 24))
+
+
+def shaped(bar_name=None):
+    return all(is_on(p + str(n), bar_name or b, x, y) for p, b in BOTH_WAYS for n, x, y in SHAPE)
+
+
+check("Action Bars: two lines on each bar, the shoulders over the ends, Select and Start over the middle",
+      g.StandardDB.kind == "bars" and shaped()
+      and all(g[p + str(n)].alpha == 1 for p in PREFIXES for n in range(1, 13)))
+check("the one held full size, the others smaller", all(g[p + "1"].scale == (1 if p == "ActionButton" else 0.8)
+                                                       for p in PREFIXES))
+hold(2, shift=True)
+check("and a trigger changes which", (g.ActionButton1.scale, g.MultiBarBottomLeftButton1.scale) == (0.8, 1))
+hold(1)
+check("square, with round ones for Select and Start",
+      all(("circleslot" in g[p + str(n)].normal) == (n >= 11) and ("gamepad" in g[p + str(n)].normal) == (n >= 11)
+          for p in PREFIXES for n in range(1, 13)))
+
+
+check("the shoulders' pictures are over them, and their mouse outside, left and right",
+      badges(9) == (("BOTTOM", "TOP"), ("RIGHT", "LEFT")) and badges(10) == (("BOTTOM", "TOP"), ("LEFT", "RIGHT")))
+check("Select's and Start's are outside, toward each other",
+      badges(11)[0] == ("LEFT", "RIGHT") and badges(12)[0] == ("RIGHT", "LEFT"))
+check("the others stay on their button", badges(1)[0] == badges(5)[0] == ("TOPLEFT", "TOPLEFT"))
+side = {t.strings[1].value: (button_of(g, t.anchor), t.corner) for t in tags(g)}
+check("its tags outside the eight", [side[n] for n in ("Shift", "Alt", "Shift+Alt")]
+      == [("MultiBarBottomLeftButton1", "RIGHT"), ("MultiBarBottomRightButton8", "LEFT"),
+          ("MultiBarRightButton8", "LEFT")])
+own = [s for s in g.stored.values() if s.layoutName == "Standard Bars"]
+moved = anchors(own[0]) if own else {}
+check("with a layout of its own: two bars each side, the class bars between the lower and upper ones",
+      [moved.get((0, i), (None,) * 5)[3:] for i in (1, 2, 3, 4)] == [(-240, 30), (-240, 180), (240, 180), (240, 30)]
+      and moved[(0, 11)][3:] == moved[(0, 12)][3:] == (0, 128))
+slash("active")
+fire("MODIFIER_STATE_CHANGED")
+middle = ours(g, name="StandardClusterSpotMiddle")[0]
+check("Active: the held one is in the middle, between bars 1 and 4",
+      shaped("StandardClusterSpotMiddle") is False and placed("ActionButton1")[0].name == "StandardClusterSpotMiddle"
+      and placed("MultiBarRightButton1")[0].name == "StandardClusterSpotMiddle"
+      and g.rawequal(middle.anchor, g.MainActionBar) and (g.ActionButton1.alpha, g.MultiBarBottomLeftButton1.alpha) == (1, 0))
+slash("all")
+slash("flat")
+ticker.scripts.OnUpdate(ticker, 0.25)
 
 
 def in_place(name):
@@ -1084,10 +1158,14 @@ def wears_art(name):
     return "gamepad" in (g[name].normal or "")
 
 
-check("Action Bars: every button in the game's own place, at full size",
+check("Flat: every button in the game's own place, at full size",
       all(in_place(p + str(n)) and g[p + str(n)].scale == 1 and g[p + str(n)].alpha == 1
           for p in PREFIXES for n in range(1, 13)))
-check("in the game's own square art", not any(wears_art(p + str(n)) for p in PREFIXES for n in range(1, 13))
+check("and every picture back on its button", all(badges(n)[0] == ("TOPLEFT", "TOPLEFT") for n in (9, 10, 11, 12))
+      and badges(9)[1] == ("TOPRIGHT", "TOPRIGHT"))
+check("in the game's own square art, but Select and Start round as ever",
+      not any(wears_art(p + str(n)) for p in PREFIXES for n in range(1, 11))
+      and all("circleslot" in g[p + str(n)].normal for p in PREFIXES for n in (11, 12))
       and len(dict(g.ActionButton5.icon.masks)) == 0)
 check("the held bar glows, with no backdrop", glows() == bar("ActionButton") and backdrops(g) == [])
 hold(2, shift=True)
@@ -1164,10 +1242,6 @@ free = sorted(n for p in PREFIXES for n in (p + str(i) for i in range(1, 13)) if
 check("what can be put on a slot can go on any without a fixed action", slot_names() == free)
 slash("active")
 check("in Active only the bar in use", slot_names() == sorted(n for n in free if n.startswith("ActionButton")))
-g.Standard.SetPlacing(True)
-check("until something is picked up: then every bar is there", slot_names() == free)
-g.Standard.SetPlacing(False)
-check("and hidden again after", slot_names() == sorted(n for n in free if n.startswith("ActionButton")))
 slash("all")
 
 slash("pads")
@@ -1222,11 +1296,27 @@ check("at login a needed reload is only suggested",
 
 lua, g, fire = load_addon(in_combat=True)
 check("login in combat touches nothing", g.MicroMenu.alpha == 1 and g.saves == 0
-      and not ours(g, template="SecureActionButtonTemplate"))
+      and [f.name for f in ours(g, template="SecureActionButtonTemplate")]
+      == ["StandardSpellbookButton"])  # made as the addon loads, before the fight counts
 g.inCombat = False
 fire("PLAYER_REGEN_ENABLED")
 fire("PLAYER_ENTERING_WORLD")
 check("builds and sets up after combat", g.MicroMenu.alpha == 0 and g.saves == 1)
+
+# Dragging a spell: the game raises the bar, and what is drawn on its buttons goes with it.
+lua, g, fire = load_addon()
+
+
+def drawn_on(name):
+    return sorted({f.strata for f in g.frames.values()
+                   if f.kind == "Frame" and (g.rawequal(f.covered, g[name]) or g.rawequal(f.anchor, g[name]))})
+
+
+lua.execute("MainActionBar.holding = true MainActionBar:UpdateFrameStrata()")
+check("while a spell is held, the fixed actions are raised with their bar",
+      drawn_on("ActionButton5") == ["TOOLTIP"] and drawn_on("MultiBarBottomLeftButton11") == ["MEDIUM"])
+lua.execute("MainActionBar.holding = false MainActionBar:UpdateFrameStrata()")
+check("and come back down after", drawn_on("ActionButton5") == ["MEDIUM"])
 
 print()
 if failures:

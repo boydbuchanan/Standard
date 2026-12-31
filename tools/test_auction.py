@@ -413,7 +413,7 @@ check("X on the gear or the list searches again", word == "Refresh"
       and g.rawequal(again_button, g.named["StandardAuctionRefresh"])
       and g.rawequal(row(1).standardX()[0], again_button))
 check("a trigger is for sorting and hiding, from the gear and the list alike",
-      (main.standardTrigger, row(1).standardTrigger) == ("Sort and filter", "Sort and filter"))
+      (main.standardTrigger, row(1).standardTrigger) == ("Filters", "Filters"))
 
 place("TwoHand")
 check("two-handers have their own place, everything in it when you own none",

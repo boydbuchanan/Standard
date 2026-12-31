@@ -9,46 +9,42 @@ local EVERY = 0.3 -- seconds between looks at the range
 -- are those LibRangeCheck uses.)
 local RANGES = {
     { 5, 8149, 16308 }, { 10, 9618, 9606 }, { 15, 4559 }, { 20, 10645, 17757 }, { 25, 13289 }, { 30, 835, 9328 },
-    { 35, 18904 }, { 40, 4945, 8348 },
+    { 35, 18904 }, { 40, 4945, 8348 }, { 45, 221316 },
 }
--- What each class attacks with at what distance. It is the same for every character of the class: nothing
--- is looked up in the spellbook or the talents. Each row, nearest first: the yards an attack reaches, the
--- color of its yards, and the spell whose picture stands for it (another can be picked, on the Context tab
--- of Standard's window). Melee is a picture alone, and where nothing of the row is sure to reach the yards
--- are red.
+-- Each class has a picture and a color of the yards for each of those ranges, the same one as often as it
+-- reaches. It is the same for every character of the class: nothing is looked up in the spellbook or the
+-- talents. The picture is a spell's, and another can be picked on the Context tab of Standard's window.
+-- Melee is a picture alone, and where nothing is sure to reach there is none and the yards are red.
 local ICONS = "Interface\\Icons\\"
 local MEDIA = "Interface\\AddOns\\StandardContext\\Media\\range-"
 local WHITE, YELLOW, ORANGE, RED = "ffffffff", "ffffd100", "ffff8000", "ffff3030"
-local function attack(name, title, to, color, spell, past)
-    return { name = name, title = title, to = to, past = past, color = color, spell = spell }
+local MELEE = { icon = ICONS .. "Ability_MeleeDamage" }
+local NONE = { color = RED }
+local CHARGE, THROW = { spell = 100, color = WHITE }, { spell = 2764, color = YELLOW }
+local JUDGE, SHOOT = { spell = 20271, color = WHITE }, { spell = 75, color = YELLOW }
+local SNIPE = { icon = ICONS .. "Ability_Hunter_SniperShot", color = ORANGE }
+local function caster(instant, bolt, far) -- a bolt or a wand
+    local near, mid = { spell = instant, color = WHITE }, { spell = bolt, color = YELLOW }
+    return { MELEE, near, near, near, mid, mid, far or NONE, NONE, NONE }
 end
-local MELEE = { name = "melee", title = "Melee", to = 5, icon = ICONS .. "Ability_MeleeDamage" }
--- Charging, throwing and shooting cannot be done from closer than 8 yards, so they are told of only past 10:
--- between 5 and 10 it would be true of part of the way only.
-local CLOSEST = 10
-local THROW = attack("throw", "Throw", 30, YELLOW, 2764, CLOSEST)
-local SNIPE = attack("snipe", "Snipe", 45, ORANGE, nil, CLOSEST)
-SNIPE.icon = ICONS .. "Ability_Hunter_SniperShot"
-local function caster(instant, bolt, ...) -- a bolt or a wand
-    return { MELEE, attack("instant", "Instant", 20, WHITE, instant), attack("bolt", "Bolt", 30, YELLOW, bolt), ... }
-end
+-- Charging, throwing and shooting cannot be done from closer than 8 yards, so they start past 10.
 local ROWS = {
-    WARRIOR = { MELEE, attack("charge", "Charge", 25, WHITE, 100, CLOSEST), THROW },
-    ROGUE = { MELEE, THROW },
-    PALADIN = { MELEE, attack("judgement", "Judgement", 10, WHITE, 20271) },
-    HUNTER = { MELEE, attack("shoot", "Shoot", 35, YELLOW, 75, CLOSEST), SNIPE },
-    MAGE = caster(2136, 133, attack("nuke", "Nuke", 35, ORANGE, 11366)),
-    SHAMAN = caster(8042, 403),
+    --          5      10     15      20      25      30      35     40     45
+    WARRIOR = { MELEE, NONE,  CHARGE, CHARGE, CHARGE, THROW,  NONE,  NONE,  NONE },
+    ROGUE   = { MELEE, NONE,  THROW,  THROW,  THROW,  THROW,  NONE,  NONE,  NONE },
+    PALADIN = { MELEE, JUDGE, NONE,   NONE,   NONE,   NONE,   NONE,  NONE,  NONE },
+    HUNTER  = { MELEE, NONE,  SHOOT,  SHOOT,  SHOOT,  SHOOT,  SHOOT, SNIPE, SNIPE },
+    MAGE    = caster(2136, 133, { spell = 11366, color = ORANGE }),
+    SHAMAN  = caster(8042, 403),
     WARLOCK = caster(980, 686),
-    PRIEST = caster(589, 585),
-    DRUID = caster(8921, 5176),
+    PRIEST  = caster(589, 585),
+    DRUID   = caster(8921, 5176),
 }
--- The pictures to pick from: Attack, these spells' (shooting, throwing and a wand, then each class's), the
--- sniper's, and the ones we drew.
+-- The pictures to pick from: none, Attack, these spells' (shooting, throwing and a wand, then each class's),
+-- the sniper's, and the ones we drew.
+local NO_PICTURE = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 local SPELLS = { 75, 2764, 5019, 100, 20271, 8042, 403, 2136, 133, 11366, 589, 585, 980, 686, 8921, 5176 }
 local DRAWN = { "charge", "throw", "judgement", "instant", "bolt", "shoot", "nuke", "snipe" }
--- The hunter alone reaches past 40, so only a hunter is told of 45.
-local FARTHER = { 45, 221316 }
 local LINE = Enum.TooltipDataLineType or {}
 local OBJECTIVE, TITLE, PLAYER = LINE.QuestObjective or 8, LINE.QuestTitle or 17, LINE.QuestPlayer or 18
 
@@ -56,13 +52,7 @@ local marks = {} -- nameplate -> our frame on it; nothing is written on the game
 local shown = {} -- unit -> nameplate
 local enemies = {} -- the units told the distance of
 local stale = false
-local row = ROWS.SHAMAN -- your class's, from login
-
--- Forever Quest Pins marks them too; one mark is enough.
-local function othersDoIt()
-    return C_AddOns.IsAddOnLoaded("ForeverQuestPins")
-        and not (ForeverQuestPinsDB and ForeverQuestPinsDB.showNameplateIcons == false)
-end
+local class = "SHAMAN" -- yours, from login
 
 local function readable(value)
     return value ~= nil and not (issecretvalue and issecretvalue(value))
@@ -97,13 +87,14 @@ local function count(unit)
     end
 end
 
--- The first of the ranges it is within; "40+" past them all; nothing if the game would not say.
+-- Which is the first of the ranges it is within, or the last it is past and "+"; nothing if the game would
+-- not say.
 local function yardsTo(unit)
     if InCombatLockdown() and not UnitCanAttack("player", unit) then
         return -- the game blocks the question then
     end
     local under
-    for _, step in ipairs(RANGES) do
+    for n, step in ipairs(RANGES) do
         local answer
         for i = 2, #step do
             answer = C_Item.IsItemInRange(step[i], unit)
@@ -113,9 +104,9 @@ local function yardsTo(unit)
             answer = nil
         end
         if answer then
-            return step[1]
+            return n
         elseif answer == false then
-            under = step[1]
+            under = n
         end
     end
     if under then
@@ -123,36 +114,44 @@ local function yardsTo(unit)
     end
 end
 
--- The game's picture for an attack, and the one you picked in its place, if you did.
-local function usual(each)
-    return each.icon or C_Spell.GetSpellTexture(each.spell) or ICONS .. "INV_Misc_QuestionMark"
+-- A range's picture as it comes, and the one you picked in its place, if you did. Either may be none.
+local function usual(look)
+    return look.icon or look.spell and (C_Spell.GetSpellTexture(look.spell) or ICONS .. "INV_Misc_QuestionMark")
 end
 
-local function chosen(each)
-    local picks = StandardContextDB and StandardContextDB.icons
-    return picks and picks[each.name] or usual(each)
+local function row()
+    return ROWS[class] or ROWS.SHAMAN
+end
+
+local function chosen(n)
+    local picks = StandardContextDB and StandardContextDB.pictures
+    local pick = picks and picks[RANGES[n][1]]
+    if pick == nil then
+        return usual(row()[n])
+    end
+    return pick or nil -- false: you picked none
 end
 
 local function picture(icon)
     return "|T" .. icon .. ":18:18|t"
 end
 
--- What is said of the distance: the picture of your class's attack that fits, and the yards.
+-- What is said of the distance: the range's picture, and the yards.
 local function range(unit)
-    local yards, past = yardsTo(unit)
-    if not yards then
+    local n, past = yardsTo(unit)
+    if not n then
         return ""
     end
-    local number = yards .. (past or "") .. "|r"
-    if not past then
-        for _, each in ipairs(row) do
-            if yards <= each.to and yards > (each.past or 0) then
-                local shows = picture(chosen(each))
-                return each.color and shows .. " |c" .. each.color .. number or shows
-            end
-        end
+    local yards = RANGES[n][1]
+    if past then
+        return "|c" .. RED .. yards .. past .. "|r"
     end
-    return "|c" .. RED .. number
+    local look, icon = row()[n], chosen(n)
+    if icon and not look.color then
+        return picture(icon)
+    end
+    local number = "|c" .. (look.color or WHITE) .. yards .. "|r"
+    return icon and picture(icon) .. " " .. number or number
 end
 
 local function mark(plate)
@@ -193,7 +192,7 @@ local function update(unit)
         local frame = mark(plate)
         local needed = C_QuestLog.UnitIsRelatedToActiveQuest(unit)
         enemies[unit] = true
-        frame.icon:SetShown(needed and not othersDoIt())
+        frame.icon:SetShown(needed)
         frame.count:SetText(needed and count(unit) or "")
         frame:Show()
         write(unit)
@@ -212,11 +211,7 @@ for _, event in ipairs({ "PLAYER_LOGIN", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UN
 end
 frame:SetScript("OnEvent", function(_, event, unit)
     if event == "PLAYER_LOGIN" then
-        local _, class = UnitClass("player")
-        row = ROWS[class] or ROWS.SHAMAN
-        if class == "HUNTER" then
-            table.insert(RANGES, FARTHER)
-        end
+        class = select(2, UnitClass("player"))
         for _, step in ipairs(RANGES) do -- the game answers only for items it has looked up
             for i = 2, #step do
                 C_Item.RequestLoadItemDataByID(step[i])
@@ -255,18 +250,19 @@ C_Timer.NewTicker(EVERY, function()
     end
 end)
 
--- The Context tab of Standard's window: your class's attacks on top, the pictures below. Press an attack,
--- then the picture it is to show.
-local SMALL, STEP, ACROSS = 32, 40, 10
+-- The Context tab of Standard's window: every range on top, the pictures below. Press a range, then the
+-- picture it is to show.
+local SMALL, STEP, ACROSS, PER_LINE = 32, 40, 10, 6
 
 local function choices()
-    local list, had = { { title = "Attack", icon = MELEE.icon } }, {}
+    local list, had = { { title = "No picture", icon = NO_PICTURE, none = true } }, {}
     local function add(title, icon)
         if icon and not had[icon] then -- some attacks share a picture: shown once
             had[icon] = true
             list[#list + 1] = { title = title, icon = icon }
         end
     end
+    add("Attack", MELEE.icon)
     for _, spell in ipairs(SPELLS) do
         add(C_Spell.GetSpellName(spell) or "Spell", C_Spell.GetSpellTexture(spell))
     end
@@ -279,7 +275,7 @@ end
 
 local function buildTab(sheet)
     local GRID = Standard.GRID
-    local attacks, pictures, picked = {}, {}, 1
+    local ranges, pictures, picked = {}, {}, 1
     local refresh
 
     local function square(size, title, onClick)
@@ -308,44 +304,44 @@ local function buildTab(sheet)
         return button
     end
 
-    for i, each in ipairs(row) do
-        local yards = (each.past and each.past .. "-" or "to ") .. each.to
-        local button = square(nil, each.title .. ", " .. yards .. " yards", function() picked = i end)
-        Standard.GridPlace(button, sheet, i - 1, 0)
-        button.name:SetText(each.title)
-        local under = button:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-        under:SetPoint("TOP", button.name, "BOTTOM", 0, -1)
-        under:SetText(yards)
-        attacks[i] = button
+    for n, step in ipairs(RANGES) do
+        local button = square(nil, "Up to " .. step[1] .. " yards", function() picked = n end)
+        Standard.GridPlace(button, sheet, (n - 1) % PER_LINE, math.floor((n - 1) / PER_LINE))
+        button.name:SetText(step[1] .. " yards")
+        ranges[n] = button
     end
 
-    for n, choice in ipairs(choices()) do
+    local below = GRID.top + math.ceil(#RANGES / PER_LINE) * GRID.pitchY + 16
+    for at, choice in ipairs(choices()) do
         local button = square(SMALL, choice.title, function()
-            local each = row[picked]
             StandardContextDB = StandardContextDB or {}
-            StandardContextDB.icons = StandardContextDB.icons or {}
-            -- The game's own is not kept, so that it stays the game's.
-            StandardContextDB.icons[each.name] = choice.icon ~= usual(each) and choice.icon or nil
+            StandardContextDB.pictures = StandardContextDB.pictures or {}
+            local new = not choice.none and choice.icon
+            -- The one it comes with is not kept, so that it stays the game's.
+            if new == (usual(row()[picked]) or false) then
+                new = nil
+            end
+            StandardContextDB.pictures[RANGES[picked][1]] = new
         end)
-        button:SetPoint("TOPLEFT", sheet, "TOPLEFT", GRID.side + (n - 1) % ACROSS * STEP,
-            -(GRID.top + GRID.pitchY + 16 + math.floor((n - 1) / ACROSS) * STEP))
+        button:SetPoint("TOPLEFT", sheet, "TOPLEFT", GRID.side + (at - 1) % ACROSS * STEP,
+            -(below + math.floor((at - 1) / ACROSS) * STEP))
         button.icon:SetTexture(choice.icon)
         button.choice = choice
-        pictures[n] = button
+        pictures[at] = button
     end
 
     function refresh()
-        for i, button in ipairs(attacks) do
-            button.icon:SetTexture(chosen(row[i]))
-            button.mark:SetShown(i == picked)
+        for n, button in ipairs(ranges) do
+            button.icon:SetTexture(chosen(n))
+            button.mark:SetShown(n == picked)
         end
-        local now = chosen(row[picked])
+        local now = chosen(picked)
         for _, button in ipairs(pictures) do
-            button.mark:SetShown(button.choice.icon == now)
+            button.mark:SetShown((not button.choice.none and button.choice.icon or nil) == now)
         end
     end
 
-    Standard.Hint(sheet, sheet:GetParent(), "Press A on an attack, then on the picture it is to show.")
+    Standard.Hint(sheet, sheet:GetParent(), "Press A on a range, then on the picture it is to show.")
     sheet:SetScript("OnShow", refresh)
     refresh()
 end

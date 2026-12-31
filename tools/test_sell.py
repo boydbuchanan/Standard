@@ -252,7 +252,7 @@ check("what leaves the bags leaves the list, and nothing is asked",
 row = rows()[0]
 row.scripts.OnEnter(row, False)
 check("a line shows the game's own tooltip for the item in your bag", g.GameTooltip.item == 700)
-check("up from the top stays", row.standardGo(row, 0, 1) is False and row.standardWord() == "Sell it")
+check("up from the top stays", row.standardGo(row, 0, 1) is False and row.standardWord() == "Sell")
 def part(name):
     return g.named["StandardAuctionPost" + name]
 

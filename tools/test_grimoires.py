@@ -1,4 +1,4 @@
-"""Runs Standard/Grimoires.lua in Lua 5.1: a warlock sees which grimoires the demon already has.
+"""Runs StandardTrainer/Grimoires.lua in Lua 5.1: a warlock sees which grimoires the demon already has.
 
 Run from the project folder:  python tools/test_grimoires.py
 It cannot tell what the game's spellbook really holds; only the game can.
@@ -9,7 +9,7 @@ from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
 root = Path(__file__).resolve().parent.parent
-source = (root / "Standard" / "Grimoires.lua").read_text(encoding="utf-8")
+source = (root / "StandardTrainer" / "Grimoires.lua").read_text(encoding="utf-8")
 
 STUBS = r"""
 Standard, StandardDB = {}, {}

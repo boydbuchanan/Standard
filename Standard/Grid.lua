@@ -1,8 +1,11 @@
 -- Standard: a 3 by 3 pick menu worked with the D-pad, and the menus that use it. It is drawn as the
--- D-pad: a cross behind the middle and the four squares one press reaches, with an arrow on each arm,
--- and smaller squares in the corners, each with the two directions that reach it. A bar under the menu
--- says what the buttons do.
+-- D-pad (Window.lua): raised behind the middle and the four squares one press reaches, with an arrow on
+-- each arm, and smaller squares in the corners, each with the two directions that reach it. There are
+-- two sizes: the Game Menu's and consumables' have a name under each square and a bar that says what
+-- the buttons do; the rest are icons only.
 --   * The button that opened a menu, pressed again, uses the middle square, or just closes it.
+--   * Standard.PickFrom opens a menu to choose a square without using it, to put it on a button. The
+--     D-pad chooses as ever, and A the middle.
 --   * A direction uses the square that way, as you let go: D-pad, arrows or 1-4. For a corner,
 --     hold two directions and let go. A trigger still held changes nothing.
 --   * B, Escape or the Cancel key closes it.
@@ -26,16 +29,6 @@
 local Standard = _G.Standard
 
 local COLUMNS = 3
-local CORNER = 40      -- a corner square, smaller than the four on the cross
-local NAME = 14        -- the line a square's name takes under it: the two are centred together
-local TOP = 40         -- where the cross starts, under the title bar
-local MARGIN = 12      -- room for its arms and their arrows, on each side
-local ARM = 42         -- half the width of an arm
-local REACH = 32       -- how far an arm goes on past the icon at its end
-local AT = 22          -- and how far past that icon its arrow is
-local OUT = 4          -- the corner squares stand this much further out, clear of the cross
-local ARROW = "Interface\\AddOns\\Standard\\Media\\arrow" -- points up (tools/make_icons.py)
-local GOLD, DARK, PALE = { 0.73, 0.46, 0.09 }, { 0.16, 0.12, 0.05 }, { 0.95, 0.83, 0.55 }
 -- Squares are numbered 1-9 in reading order, 5 being the middle. A list leaves the middle empty:
 local AROUND = { 2, 6, 8, 4, 1, 3, 9, 7 }
 -- Keys while a menu is open. 1-4 are the keyboard's D-pad; 7 and B are Cancel; the mouse's back and
@@ -48,6 +41,7 @@ local DIRECTIONS = {
     right = { "PADDRIGHT", "RIGHT", "3" },
 }
 local CANCEL = { "ESCAPE", "PAD2", "7" }
+local CONFIRM = { "PAD1", "8" } -- A: what the middle square does
 local PREVIOUS = { "PADLSHOULDER", "9", "BUTTON4" } -- turns to the page before
 local NEXT = { "PADRSHOULDER", "0", "BUTTON5" }
 -- The trigger that opened the menu may still be held.
@@ -82,12 +76,14 @@ local RESET = [[
     self:SetAttribute("held-down", nil)
     self:SetAttribute("held-left", nil)
     self:SetAttribute("held-right", nil)
+    self:SetAttribute("held-a", nil)
     self:RunAttribute("aim")
 ]]
 
 local CLOSE = [[
     self:ClearBindings()
     self:Hide()
+    self:SetAttribute("pick", nil)
 ]]
 
 -- Makes the pressed button do what the square "cell" does.
@@ -107,6 +103,10 @@ local PRESS = [[
         if grid:GetAttribute("fights") or not PlayerInCombat() then
             grid:RunAttribute("open")
         end
+        return
+    end
+    if grid:GetAttribute("pick") then
+        grid:RunAttribute("close")
         return
     end
     local cell = grid:GetFrameRef("cell" .. ((grid:GetAttribute("page") - 1) * 9 + 5))
@@ -134,6 +134,30 @@ local DIRECT = [[
         grid:RunAttribute("reset")
         return
     end
+    if grid:GetAttribute("pick") then
+        grid:SetAttribute("picked", cell:GetAttribute("number"))
+        grid:RunAttribute("close")
+        return
+    end
+]] .. TAKE .. [[
+    grid:RunAttribute("close")
+]]
+
+-- A, as it is let go: the middle square. Like a direction, it has to have gone down with the menu up.
+local MIDDLE = [[
+    local grid = self:GetFrameRef("grid")
+    self:SetAttribute("type", nil)
+    if down then
+        grid:SetAttribute("held-a", true)
+        return
+    end
+    if not grid:GetAttribute("held-a") then
+        return
+    end
+    local cell = grid:GetFrameRef("cell" .. ((grid:GetAttribute("page") - 1) * 9 + 5))
+    if cell:GetAttribute("calm") and PlayerInCombat() then
+        return
+    end
 ]] .. TAKE .. [[
     grid:RunAttribute("close")
 ]]
@@ -141,7 +165,7 @@ local DIRECT = [[
 -- Shows the page the menu is on, and only that one.
 local TURN = [[
     local page = self:GetAttribute("page")
-    for i = 1, self:GetAttribute("pages") do
+    for i = 1, self:GetAttribute("sheets") do -- the ones it has no use for just now stay hidden
         local sheet = self:GetFrameRef("page" .. i)
         if i == page then
             sheet:Show()
@@ -171,62 +195,6 @@ local TAB = [[
     grid:SetAttribute("page", self:GetAttribute("to"))
     grid:RunAttribute("turn")
 ]]
-
--- The cross -----------------------------------------------------------------
-
--- The middle of the cross, from the menu's top left. The middle icon and its name are centred on it,
--- and every other square is measured from it.
-local function centre()
-    local g = Standard.GRID
-    return g.side + MARGIN + g.pitchX + g.cell / 2, TOP + g.pitchY + g.cell / 2 + REACH
-end
-
--- How far the icons at the ends of the cross reach from that middle, across and down.
-local function ends()
-    local g = Standard.GRID
-    return g.pitchX + g.cell / 2, g.pitchY + g.cell / 2
-end
-
--- The D-pad's shape behind the squares: two arms, edged in gold.
-local function drawPlate(grid)
-    local plate = CreateFrame("Frame", nil, grid)
-    plate:SetAllPoints()
-    plate:SetFrameLevel(grid:GetFrameLevel() + 4) -- over the window's art, under the squares
-    local x, y = centre()
-    local across, down = ends()
-    local arms = { { ARM, down + REACH }, { across + REACH, ARM } } -- half of each one's size
-    -- Both edges first, then both fills, so that no edge runs across where the arms meet.
-    for layer, look in ipairs({ { GOLD, 2 }, { DARK, 0 } }) do
-        for _, arm in ipairs(arms) do
-            local colour, out = look[1], look[2]
-            local piece = plate:CreateTexture(nil, "BACKGROUND", nil, layer)
-            piece:SetColorTexture(colour[1], colour[2], colour[3], 1)
-            piece:SetSize(2 * (arm[1] + out), 2 * (arm[2] + out))
-            piece:SetPoint("CENTER", plate, "TOPLEFT", x, -y)
-        end
-    end
-end
-
--- A page's arrows, by the square each points to: four at the ends of the arms, and four at the corners
--- in line with them, each pointing the way of the two directions held together.
-local function drawArrows(sheet)
-    local x, y = centre()
-    local across, down = ends()
-    local list = {}
-    for square = 1, 9 do
-        local dx, dy = (square - 1) % COLUMNS - 1, 1 - math.floor((square - 1) / COLUMNS)
-        if square ~= 5 then -- the corner ones in line with the others
-            local picture = sheet:CreateTexture(nil, "ARTWORK")
-            picture:SetTexture(ARROW)
-            picture:SetSize(14, 14)
-            picture:SetVertexColor(PALE[1], PALE[2], PALE[3])
-            picture:SetPoint("CENTER", sheet, "TOPLEFT", x + dx * (across + AT), -y + dy * (down + AT))
-            picture:SetRotation(math.atan2(-dx, dy))
-            list[square] = picture
-        end
-    end
-    return list
-end
 
 -- The menu ------------------------------------------------------------------
 
@@ -285,7 +253,8 @@ end
 --   icon     the picture in the window's corner; tabs, one picture per page
 --   collect  returns the pages: pages[p][1..9] = { type = "item" | "spell" | "pet" | "macro", value,
 --            icon, id, label, command, calm }. No type is a square that only shows. label is written
---            under the square; calm is greyed out and does nothing in a fight.
+--            under the square; calm is greyed out and does nothing in a fight. titles names as many
+--            pages as there can be; the menu has as many as this returns, and no tabs for just one.
 --   again    a binding the opening keys (againKeys) get while the menu is open: the Game Menu
 --   fights         true if it opens in combat
 --   needsPet       true if the first page is no use without a pet
@@ -299,28 +268,30 @@ function Standard.CreateGrid(menu)
     local empties = menu.empties or { menu.empty }
     local grid = CreateFrame("Frame", name .. "Menu", UIParent, "SecureHandlerStateTemplate")
     grid:SetFrameStrata("DIALOG")
-    local x, y = centre()
-    local _, down = ends()
-    grid:SetSize(2 * x, y + down + REACH + 10)
+    local about = Standard.DPad(not menu.large)
+    local TITLE = Standard.TITLE_TAB
+    local middleX, middleY = about.plate / 2, TITLE + about.plate / 2 -- of the D-pad, from the top left
+    grid:SetSize(about.plate, about.plate + TITLE)
     grid:SetPoint("CENTER", UIParent, "CENTER", 0, -40)
     grid:EnableMouse(true)
     grid:Hide()
-    local art = Standard.Window(grid, "", menu.icon) -- each page brings its own title
-    drawPlate(grid)
+    local under = CreateFrame("Frame", nil, grid)
+    under:SetAllPoints()
+    under:SetFrameLevel(grid:GetFrameLevel() + 4) -- under the squares, over the titles' tabs
+    Standard.DPadPlate(under, about):SetPoint("CENTER", under, "TOPLEFT", middleX, -middleY)
 
-    local prompts = { { "dpad", word = "Use that square" } }
-    if #titles > 1 then
-        prompts[#prompts + 1] = { "lb", "rb", word = menu.plainTurns and "Page (trigger up)" or "Page" }
-    end
+    -- Short: the shoulders' pictures are by the tabs, not here.
+    local prompts = { { "dpad", word = menu.again and "Open" or "Use" } }
     if menu.again then
-        prompts[#prompts + 1] = { "start", word = "Game menu" }
+        prompts[#prompts + 1] = { "a", word = "Game menu" }
     elseif menu.middle then
-        prompts[#prompts + 1] = { word = "Same button: the middle" }
+        prompts[#prompts + 1] = { "a", word = "Middle" }
     end
     prompts[#prompts + 1] = { "b", word = "Close" }
     local bar = Standard.PromptBar(grid)
     bar:SetPoint("TOP", grid, "BOTTOM", 0, -4)
     bar:Set(prompts, 380)
+    bar:SetShown(not about.small) -- icons only: no bar, but while a square is being chosen
     grid.bar = bar
 
     local binds = {}
@@ -349,8 +320,30 @@ function Standard.CreateGrid(menu)
         bind(keys, name .. suffix, mods)
         return button
     end
-    local SHUT = [[ self:GetFrameRef("grid"):RunAttribute("close") ]]
+    local SHUT = [[
+        local grid = self:GetFrameRef("grid")
+        if grid:GetAttribute("pick") then
+            grid:SetAttribute("back", true)
+        end
+        grid:RunAttribute("close")
+    ]]
     handler("Cancel", CANCEL, SHUT)
+    -- While picking, the middle has a button of its own: no direction points at it.
+    handler("Middle", {}, [[
+        local grid = self:GetFrameRef("grid")
+        local n = (grid:GetAttribute("page") - 1) * 9 + 5
+        if grid:GetAttribute("pick") and grid:GetFrameRef("cell" .. n):GetAttribute("type") then
+            grid:SetAttribute("picked", n)
+            grid:RunAttribute("close")
+        end
+    ]])
+    local middleKeys = {}
+    for _, mod in ipairs(HELD) do
+        for _, key in ipairs(CONFIRM) do
+            middleKeys[#middleKeys + 1] = ('self:SetBindingClick(true, "%s", "%sMiddle", "LeftButton")')
+                :format(mod .. key, name)
+        end
+    end
     if menu.again then
         for _, mod in ipairs(HELD) do
             for _, key in ipairs(menu.againKeys) do
@@ -358,11 +351,27 @@ function Standard.CreateGrid(menu)
             end
         end
     end
-    local close = CreateFrame("Button", name .. "Close", grid, "SecureHandlerClickTemplate")
-    close:RegisterForClicks("AnyUp")
-    close:SetAttribute("_onclick", SHUT)
-    SecureHandlerSetFrameRef(close, "grid", grid)
-    Standard.CloseButton(close, grid)
+    if menu.again then
+        for _, mod in ipairs(HELD) do
+            for _, key in ipairs(CONFIRM) do
+                binds[#binds + 1] = ('self:SetBinding(true, "%s", "%s")'):format(mod .. key, menu.again)
+            end
+        end
+    else
+        local middle = secureButton(name .. "A", UIParent)
+        middle:RegisterForClicks("AnyDown", "AnyUp")
+        SecureHandlerSetFrameRef(middle, "grid", grid)
+        SecureHandlerWrapScript(middle, "OnClick", grid, MIDDLE)
+        bind(CONFIRM, name .. "A")
+    end
+    if not about.small then -- for the mouse; the small ones close as they open, or with Escape
+        local close = CreateFrame("Button", name .. "Close", grid, "SecureHandlerClickTemplate")
+        close:RegisterForClicks("AnyUp")
+        close:SetAttribute("_onclick", SHUT)
+        SecureHandlerSetFrameRef(close, "grid", grid)
+        Standard.CloseButton(close, grid)
+        close:SetPoint("TOPRIGHT", grid, "TOPRIGHT", -2, -TITLE - 2) -- the corner of the plate
+    end
     if #titles > 1 then
         local mods = menu.plainTurns and PLAIN or nil
         handler("Previous", PREVIOUS, PAGE, mods):SetAttribute("step", -1)
@@ -374,16 +383,17 @@ function Standard.CreateGrid(menu)
     Standard.Glow(mark)
     SecureHandlerSetFrameRef(grid, "mark", mark)
 
-    local cells, headings = {}, {}
+    local cells, headings, tabs, edges = {}, {}, {}, {}
+    local pageCount = #titles -- how many it has just now
+    local shoulders = #titles > 1 and Standard.ShoulderMarks(grid) or nil
     for p, title in ipairs(titles) do
         local sheet = CreateFrame("Frame", nil, grid, "SecureFrameTemplate")
         sheet:SetAllPoints()
         sheet:SetFrameLevel(grid:GetFrameLevel() + 5)
         SecureHandlerSetFrameRef(grid, "page" .. p, sheet)
-        Standard.PageTitle(sheet, art, title)
-        headings[p] = sheet:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall") -- if it has nothing
-        headings[p]:SetPoint("TOP", grid, "TOP", 8, -27)
-        local arrows = drawArrows(sheet)
+        headings[p] = Standard.TitleTab(sheet, grid:GetFrameLevel() + 3, grid, TITLE)
+        headings[p]:SetTitle(title)
+        local arrows = Standard.DPadArrows(sheet, about, middleX, middleY)
         if #titles > 1 then
             local tab = CreateFrame("Button", name .. "Tab" .. p, grid, "SecureHandlerClickTemplate")
             tab:SetFrameLevel(grid:GetFrameLevel() + 3)
@@ -391,22 +401,23 @@ function Standard.CreateGrid(menu)
             tab:SetAttribute("_onclick", TAB)
             tab:SetAttribute("to", p)
             SecureHandlerSetFrameRef(tab, "grid", grid)
-            Standard.SideTab(tab, grid, p, menu.tabs[p], title)
-            Standard.TabSelected(sheet, tab)
+            Standard.MiniTab(tab, grid, TITLE, p, menu.tabs[p], title)
+            edges[p] = Standard.MiniSelected(sheet, tab)
+            tabs[p] = tab
         end
         for i = 1, 9 do
             local n = (p - 1) * 9 + i
             local cell = secureButton(name .. "Cell" .. n, sheet)
-            cell.arrow = arrows[i] -- every square but the middle
-            local size = i % 2 == 1 and i ~= 5 and CORNER or nil
+            cell.arrow = arrows[i] -- the four on the cross
+            local corner = i % 2 == 1 and i ~= 5
+            local size = corner and about.corner or about.cell
             Standard.GridSquare(cell, size)
+            cell.name:SetShown(not about.small)
             -- Placed by the middle of its icon and name together.
-            local cx, cy = centre()
             local dx, dy = (i - 1) % COLUMNS - 1, math.floor((i - 1) / COLUMNS) - 1
-            local out = size and OUT or 0
-            size = size or Standard.GRID.cell
-            cell:SetPoint("TOPLEFT", grid, "TOPLEFT", cx + dx * (Standard.GRID.pitchX + out) - size / 2,
-                -(cy + dy * (Standard.GRID.pitchY + out) - (size + NAME) / 2))
+            local step = about.pitch + (corner and about.out or 0)
+            cell:SetPoint("TOPLEFT", grid, "TOPLEFT", middleX + dx * step - size / 2,
+                -(middleY + dy * step - (size + about.name) / 2))
             cell.count = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
             cell.count:SetPoint("BOTTOMRIGHT", -3, 3)
             cell.key = cell:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
@@ -431,8 +442,16 @@ function Standard.CreateGrid(menu)
             cell:SetScript("OnLeave", function()
                 GameTooltip:Hide()
             end)
+            cell:SetAttribute("number", n)
             -- A mouse click on a square uses it and closes the menu.
             SecureHandlerWrapScript(cell, "OnClick", grid, [[
+                if control:GetAttribute("pick") then
+                    if self:GetAttribute("type") then
+                        control:SetAttribute("picked", self:GetAttribute("number"))
+                        control:RunAttribute("close")
+                    end
+                    return false
+                end
                 if self:GetAttribute("calm") and PlayerInCombat() then
                     return false
                 end
@@ -445,6 +464,7 @@ function Standard.CreateGrid(menu)
 
     grid:SetAttribute("page", 1)
     grid:SetAttribute("pages", #titles)
+    grid:SetAttribute("sheets", #titles)
     grid:SetAttribute("mark", MARK)
     grid:SetAttribute("aim", AIM)
     grid:SetAttribute("reset", RESET)
@@ -461,7 +481,8 @@ function Standard.CreateGrid(menu)
         self:SetAttribute("page", 1)
         self:RunAttribute("turn")
         self:Show()
-    ]] .. table.concat(binds, "\n"))
+    ]] .. table.concat(binds, "\n") .. '\nif self:GetAttribute("pick") then\n'
+        .. table.concat(middleKeys, "\n") .. "\nend")
     if menu.closesOnFight then
         -- Close if a fight starts, so 1-4 go straight back to the action bar.
         grid:SetAttribute("_onstate-fight", [[ if newstate == "yes" then self:RunAttribute("close") end ]])
@@ -485,7 +506,17 @@ function Standard.CreateGrid(menu)
 
     -- Pictures and numbers only, so this is allowed in combat.
     local function paint(fighting)
+        if shoulders then
+            if pageCount > 1 then
+                shoulders:Place(tabs[1], tabs[pageCount]) -- the pictures follow whichever controller is in use
+            else
+                shoulders:Hide()
+            end
+        end
         for p in ipairs(titles) do
+            if edges[p] then -- no tabs for one page, so no edge round one either
+                edges[p]:SetShown(pageCount > 1)
+            end
             local any = false
             for i = 1, 9 do
                 local cell = cells[(p - 1) * 9 + i]
@@ -514,17 +545,27 @@ function Standard.CreateGrid(menu)
             if p == 1 and menu.needsPet and not UnitExists("pet") then
                 any = false
             end
-            headings[p]:SetText(any and "" or (empties[p]:gsub("^%l", string.upper)))
+            headings[p]:SetTitle(any and titles[p] or titles[p] .. ": " .. empties[p])
         end
     end
 
+    local picking -- who is waiting for a square, and the prompts meanwhile
+    local choose = { { "dpad", word = "Bind" }, menu.middle and { "a", word = "Middle" } }
+    choose[#choose + 1] = { "b", word = "Back" }
+
     local function refresh(fighting)
         if not InCombatLockdown() then
-            bar:Set(prompts, 380) -- the pictures follow whichever controller is in use
+            bar:Set(picking and choose or prompts, 380) -- the pictures follow whichever controller is in use
+            bar:SetShown(not about.small or picking ~= nil)
             local pages = menu.collect()
+            pageCount = #pages
+            grid:SetAttribute("pages", pageCount)
+            for p, tab in pairs(tabs) do
+                tab:SetShown(p <= pageCount and pageCount > 1)
+            end
             for n, cell in ipairs(cells) do
-                local entry = pages[math.floor((n - 1) / 9) + 1][(n - 1) % 9 + 1]
-                    or (n % 9 == 5 and CANCELS or nil)
+                local page = pages[math.floor((n - 1) / 9) + 1] or {}
+                local entry = page[(n - 1) % 9 + 1] or (n % 9 == 5 and CANCELS or nil)
                 local kind = entry and entry.type
                 cell.entry = entry
                 cell:SetAttribute("type", kind)
@@ -538,7 +579,40 @@ function Standard.CreateGrid(menu)
         paint(fighting)
     end
 
-    return { refresh = refresh, paint = paint, frame = grid, middleCell = cells[5] }
+    -- Opens the menu to choose a square without using it. done(entry): the square chosen, or nil if the
+    -- menu was backed out of; not called if it was closed some other way.
+    local function pick(done)
+        if InCombatLockdown() then
+            return
+        end
+        picking = done
+        bar:Set(choose, 380)
+        bar:SetShown(true)
+        SecureHandlerExecute(grid, [[
+            self:SetAttribute("picked", nil)
+            self:SetAttribute("back", nil)
+            self:SetAttribute("pick", true)
+            self:RunAttribute("open")
+        ]])
+    end
+    grid:HookScript("OnHide", function()
+        local done = picking
+        if not done then
+            return
+        end
+        picking = nil
+        local n, back = grid:GetAttribute("picked"), grid:GetAttribute("back")
+        local entry = n and cells[n].entry
+        if not InCombatLockdown() then
+            bar:Set(prompts, 380)
+            bar:SetShown(not about.small)
+        end
+        if entry or back then
+            C_Timer.After(0, function() done(entry) end) -- once the menu has finished closing
+        end
+    end)
+
+    return { refresh = refresh, paint = paint, frame = grid, middleCell = cells[5], pick = pick }
 end
 
 local function spread(list, order)
@@ -553,14 +627,18 @@ end
 
 -- One of the game's menus, or one of ours, as something to put on a square or a bar. click: the
 -- game's own button for it. command: its key binding, whose key is shown beside it.
+-- What a command of ours does, for the window that puts it on a button (Actions.lua).
+Standard.ABOUT = {}
+
 local function shortcut(title, click, icon, command)
+    Standard.ABOUT["/click " .. click] = "Opens " .. title .. "."
     return { id = "menu-" .. title, title = title, macro = title, body = "/click " .. click,
         icon = icon, command = command }
 end
 
 local CHARACTER = shortcut("Character", "CharacterMicroButton", "INV_Chest_Chain", "TOGGLECHARACTER0")
 local TALENTS = shortcut("Talents", "TalentMicroButton", "Ability_Marksmanship", "TOGGLETALENTS")
-local SPELLBOOK = shortcut("Spellbook", "SpellbookMicroButton", "INV_Misc_Book_09", "TOGGLESPELLBOOK")
+local SPELLBOOK = shortcut("Spellbook", "StandardSpellbookButton", "INV_Misc_Book_09", "TOGGLESPELLBOOK")
 local PROFESSIONS = shortcut("Professions", "ProfessionMicroButton", "INV_SideTab_Professions_c60",
     "TOGGLEPROFESSIONBOOK")
 local LEGACY = shortcut("Legacy", "LegacyMicroButton", "INV_Shield_06")
@@ -574,16 +652,14 @@ local BAGS = shortcut("Bags", "MainMenuBarBackpackButton", "INV_Misc_Bag_08", "O
 -- The game's social button by the chat: friends, who and ignore.
 local SOCIAL = shortcut("Social", "QuickJoinToastButton", "INV_Letter_15", "TOGGLEFRIENDSTAB")
 -- Your own menu: loot method and threshold as party leader, and leaving the group.
-local GROUP = shortcut("Loot and group", "StandardSelfButton", "INV_Misc_Coin_02")
-local MOVE = shortcut("Move actions", "StandardEditBarsButton", "Trade_Engineering")
+local GROUP = shortcut("Party", "StandardSelfButton", "INV_Misc_Coin_02")
+local MOVE = shortcut("Edit actions", "StandardEditBarsButton", "Trade_Engineering")
+Standard.ABOUT[GROUP.body] = "Your own menu: loot method, loot threshold and leaving the group."
+Standard.ABOUT[MOVE.body] = "Moves what is on your action bars, with no dragging."
 
 -- Everything here can be dragged from the Standard actions window.
 Standard.shortcuts = { CHARACTER, SPELLBOOK, TALENTS, PROFESSIONS, LEGACY, QUESTS, GUILD, FINDER,
     COLLECTIONS, SHOP, BAGS, SOCIAL, GROUP, MOVE }
--- Earlier versions started these on a shoulder; Actions.lua takes them off again.
-for _, item in ipairs({ CHARACTER, TALENTS, SPELLBOOK, PROFESSIONS }) do
-    item.wasOnShoulder = true
-end
 
 local function menuSquare(item)
     return { type = "macro", value = item.body, icon = "Interface\\Icons\\" .. item.icon,
@@ -595,15 +671,11 @@ local function menuPages()
     -- game's own key for it, and for the mouse the game's own button lies over this square.
     local game = { icon = "Interface\\Icons\\INV_Misc_Gear_01", label = "Game menu" }
     return {
-        { [1] = menuSquare(PROFESSIONS), [2] = menuSquare(CHARACTER), [3] = menuSquare(LEGACY),
+        { [1] = menuSquare(PROFESSIONS), [2] = menuSquare(CHARACTER), [3] = menuSquare(SOCIAL),
           [4] = menuSquare(SPELLBOOK), [5] = game, [6] = menuSquare(TALENTS),
           [7] = menuSquare(GUILD), [8] = menuSquare(QUESTS), [9] = menuSquare(FINDER) },
-        { [1] = menuSquare(GROUP), [2] = menuSquare(SOCIAL), [3] = menuSquare(MOVE),
-          [4] = menuSquare(COLLECTIONS), [5] = game, [6] = menuSquare(SHOP),
-          [7] = { type = "macro", value = "/click StandardTrackButton", label = "Tracking",
-              icon = "Interface\\Icons\\Ability_Tracking" },
-          [8] = { type = "macro", value = "/click StandardMarkerButton", label = "Target icons",
-              icon = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01" } },
+        { [1] = menuSquare(GROUP), [2] = menuSquare(LEGACY), [3] = menuSquare(MOVE),
+          [4] = menuSquare(COLLECTIONS), [5] = game, [6] = menuSquare(SHOP) },
     }
 end
 
@@ -613,13 +685,18 @@ end
 -- the middle takes it off.
 local ICON_NAMES = { "Star", "Circle", "Diamond", "Triangle", "Moon", "Square", "Cross", "Skull" }
 local ICON_AT = { [2] = 8, [4] = 7, [6] = 6, [8] = 5, [1] = 4, [3] = 3, [7] = 2, [9] = 1 }
+Standard.ABOUT["/tm 0"] = "Takes the icon off your target."
+for n, name in ipairs(ICON_NAMES) do
+    Standard.ABOUT["/tm " .. n] = "Puts the " .. name:lower() .. " icon on your target."
+end
 
 local function markerPages()
-    local page = { [5] = { type = "macro", value = "/tm 0", label = "No icon",
-        icon = "Interface\\Buttons\\UI-GroupLoot-Pass-Up" } }
+    local none = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
+    -- file: the game's number for that picture, which a macro can carry
+    local page = { [5] = { type = "macro", value = "/tm 0", label = "No icon", icon = none, file = 130775 } }
     for square, n in pairs(ICON_AT) do
         page[square] = { type = "macro", value = "/tm " .. n, label = ICON_NAMES[n],
-            icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. n }
+            icon = "Interface\\TargetingFrame\\UI-RaidTargetingIcon_" .. n, file = 137000 + n }
     end
     return { page }
 end
@@ -638,11 +715,15 @@ local EMOTE_LIST = {
     [9] = { "Sleep", "/sleep", "Spell_Nature_Sleep" },
 }
 
+for _, emote in pairs(EMOTE_LIST) do
+    Standard.ABOUT[emote[2]] = "An emote: " .. emote[1]:lower() .. "."
+end
+
 local function emotePages()
     local page = {}
     for square, emote in pairs(EMOTE_LIST) do
         page[square] = { type = "macro", value = emote[2], label = emote[1],
-            icon = "Interface\\Icons\\" .. emote[3] }
+            icon = "Interface\\Icons\\" .. emote[3], file = emote[3] }
     end
     return { page }
 end
@@ -905,8 +986,14 @@ local function poisonPage(hand)
         for _, kind in ipairs(POISONS) do
             local entry = bestPoison(carried, kind)
             if entry then
+                local single
+                for _, item in ipairs(Standard.poisons) do
+                    if item.hand == hand.slot and item.title == kind.short .. " " .. hand.short then
+                        single = item
+                    end
+                end
                 list[#list + 1] = { type = "macro", value = "/use " .. entry.value .. "\n/use " .. hand.slot,
-                    icon = entry.icon, id = entry.id, counted = true, label = kind.name }
+                    icon = entry.icon, id = entry.id, counted = true, label = kind.name, single = single }
             end
         end
         return spread(list, AROUND)
@@ -925,7 +1012,12 @@ local function order(label, icon, ...)
     for i = 1, select("#", ...) do
         lines[i] = slash((select(i, ...)))
     end
-    return { type = "macro", value = table.concat(lines, "\n"), label = label, icon = "Interface\\Icons\\" .. icon }
+    local value = table.concat(lines, "\n")
+    Standard.ABOUT[value] = "An order to your pet: " .. label:lower() .. "."
+    -- Named for the pet on the bar and among the macros: you have a Follow, an Attack and an Assist of
+    -- your own.
+    return { type = "macro", value = value, label = label, macro = "Pet " .. label:lower(),
+        icon = "Interface\\Icons\\" .. icon, file = icon }
 end
 
 -- The four commands on the cross, the four stances on the corners; stopping on the left, going on
@@ -943,9 +1035,8 @@ local function petOrders()
     } }
 end
 
--- Mend Pet and Health Funnel, and Feed Pet, by their first ranks.
-local HEALS = { HUNTER = 136, WARLOCK = 755 }
-local FEED_PET = 6991
+-- By their first ranks.
+local MEND_PET, HEALTH_FUNNEL, FEED_PET = 136, 755, 6991
 
 -- A square for a spell, if this character has learned it. Cast by name, so the best rank is used.
 local function learned(spellID)
@@ -973,14 +1064,13 @@ end
 -- follow. Right: go, assist and attack. Corners: its other abilities, and Feed Pet. A pet square
 -- points at a place on the pet bar, so it follows whatever pet is out, even one summoned in a fight.
 local function petSkills()
-    local _, class = UnitClass("player")
     local places = abilityPlaces()
     local function ability(n)
         return places[n] and { type = "pet", value = places[n] }
     end
     return {
         [1] = ability(2),
-        [2] = learned(HEALS[class]),
+        [2] = learned(MEND_PET) or learned(HEALTH_FUNNEL),
         [3] = ability(3),
         [4] = order("Stop", "Ability_Seal", "PET_PASSIVE", "PET_FOLLOW"),
         [6] = order("Go", "Ability_GhoulFrenzy", "PET_ASSIST", "PET_ATTACK"),
@@ -1033,6 +1123,8 @@ local RESISTANCES = { 19891, 19888, 19876 } -- fire, frost, shadow
 local ARMORS = { 168, 7302, 6117 } -- frost, ice, mage
 local CONJURES = { 5504, 587, 759, 3552, 10053, 10054 } -- water, food, the four mana gems
 local STONES = { 6201, 693, 2362, 6366 } -- healthstone, soulstone, spellstone, firestone
+local STINGS = { 1978, 3034, 3043, 19386 } -- serpent, viper, scorpid, wyvern
+local TRAPS = { 13795, 1499, 13809, 13813 } -- immolation, freezing, frost, explosive
 
 local function spellList(ids)
     return function()
@@ -1070,59 +1162,44 @@ local function totem(element)
     return function() return totemPage(element) end
 end
 
--- Tracking: whatever this character can track with, from class, race or profession.
--- The minimap's own list and the hunter's dropdown, then these by number in case either leaves some out:
--- the hunter's, Sense Undead and Demons, a cat's Track Humanoids, and Find Herbs, Minerals, Treasure
--- and Fish.
-local TRACKING = { 1494, 19883, 19884, 19885, 19880, 19878, 19882, 19879, 5502, 5500, 5225,
+-- Tracking, from class, race or profession: the hunter's, Sense Undead and Demons, and Find Herbs,
+-- Minerals, Treasure and Fish. These are every one a character can learn in the game's data for
+-- 1.60.1.71619. Each is looked up by name, so Track Humanoids is the hunter's or a cat's.
+local TRACKING = { 1494, 19883, 19884, 19885, 19880, 19878, 19882, 19879, 5502, 5500,
     2383, 2580, 2481, 43308 }
 
 local function trackingList()
-    local list, seen = {}, {}
-    local function add(entry)
-        if entry and not seen[entry.value] then
-            seen[entry.value] = true
+    local list = {}
+    for _, spellID in ipairs(TRACKING) do
+        local entry = learned(spellID)
+        if entry then
             entry.label = entry.label:gsub("^Track ", ""):gsub("^Find ", "")
             list[#list + 1] = entry
-        end
-    end
-    local _, _, slots = GetFlyoutInfo(268)
-    for i = 1, slots or 0 do
-        local spellID, override, known = GetFlyoutSlotInfo(268, i)
-        local id = (override and override ~= 0) and override or spellID
-        local name = known and C_Spell.GetSpellName(id) -- the dropdown's word that it is known is enough
-        if name then
-            add(learned(id)
-                or { type = "spell", value = name, id = id, icon = C_Spell.GetSpellTexture(id), label = name })
-        end
-    end
-    for _, spellID in ipairs(TRACKING) do
-        add(learned(spellID))
-    end
-    for i = 1, C_Minimap.GetNumTrackingTypes() do
-        local info = C_Minimap.GetTrackingInfo(i)
-        if info and info.type == "spell" then
-            add(learned(info.spellID))
         end
     end
     return list
 end
 
-local function trackingPage(n)
-    local list, part = trackingList(), {}
-    for i = 1, #AROUND do
-        part[i] = list[(n - 1) * #AROUND + i]
-    end
-    return spread(part, AROUND)
+-- Eight to a page, and as many pages as that takes.
+local function trackingPages()
+    local list, pages = trackingList(), {}
+    repeat
+        local part = {}
+        for i = 1, #AROUND do
+            part[i] = table.remove(list, 1)
+        end
+        pages[#pages + 1] = spread(part, AROUND)
+    until not list[1]
+    return pages
 end
 
 -- Which menus ----------------------------------------------------------------
 
 -- macro, icon: the macro Actions.lua makes for it. slot: the action button the macro starts on.
 -- where: how the menu is first reached. Bars.lua puts the menus on Start and consumables on LT + Start.
-local START = { name = "StandardStartButton", title = "Menus", titles = { "Menus", "Social, group and shop" },
+local START = { name = "StandardStartButton", title = "Menus", titles = { "Menus", "Group and shop" },
     empties = { "none", "none" }, collect = menuPages, fights = true, closesOnFight = true,
-    tabs = { "INV_Misc_Book_09", "INV_Misc_Coin_01" }, again = "TOGGLEGAMEMENU",
+    tabs = { "INV_Misc_Book_09", "INV_Misc_Coin_01" }, again = "TOGGLEGAMEMENU", large = true,
     againKeys = { "=", "PADFORWARD" },
     macro = "Menus", icon = "INV_Misc_Gear_01", where = "Start  (=)", group = "menus" }
 -- The name is what Bars.lua and Bindings.xml open.
@@ -1130,14 +1207,14 @@ local CONSUMABLES = { name = "StandardFoodButton", title = "Consumables",
     titles = { "Best", "Recovery", "Buffs" },
     empties = { "nothing in your bags", "no food, water or bandages", "none in your bags" },
     tabs = { "INV_Misc_Food_15", "INV_Misc_Bandage_12", "INV_Scroll_03" }, collect = consumablePages,
-    fights = true, closesOnFight = true, middle = true, macro = "Consumables", icon = "INV_Misc_Food_15",
+    fights = true, closesOnFight = true, middle = true, macro = "Consumables", icon = "INV_Misc_Food_15", large = true,
     where = "LT + Start  (Shift+=)", group = "row" }
 local MARKERS = { name = "StandardMarkerButton", title = "Target icons", empty = "none", collect = markerPages,
     fights = true, closesOnFight = true, middle = true, macro = "Target icons",
-    icon = "INV_Misc_Bone_HumanSkull_01", group = "menus" }
+    icon = "INV_Misc_Bone_HumanSkull_01", group = "dpad" }
 
 local EMOTES = { name = "StandardEmoteButton", title = "Emotes", empty = "none", collect = emotePages,
-    fights = true, closesOnFight = true, macro = "Emotes", icon = "INV_Misc_Drum_01", group = "menus",
+    fights = true, closesOnFight = true, macro = "Emotes", icon = "INV_Misc_Drum_01", group = "dpad",
     slot = "MultiBarRightButton4", where = "LT + RT + D-pad down  (Shift+Alt+4)" }
 
 -- The six shoulder spots, in the order classLayout gives them out.
@@ -1151,41 +1228,51 @@ local SPOTS = {
 }
 Standard.SPOTS = SPOTS
 
--- A row of the window's Class tab: a menu, then each thing in it as a button of its own.
+-- What a square of a menu is as a button of its own.
+local function singleOf(entry)
+    if entry.single then -- it says for itself (a poison)
+        return entry.single
+    end
+    if entry.type == "pet" then -- a button of its own casts it by name, whatever place it has on the pet bar
+        local texture, name = petLook(entry.value)
+        if not name then
+            return nil
+        end
+        return { id = "pet-" .. name, title = name, macro = name, body = "#showtooltip\n/cast " .. name,
+            texture = texture, icon = texture }
+    end
+    if entry.type == "spell" then
+        return { id = "spell-" .. entry.id, title = entry.label, spell = entry.id, texture = entry.icon }
+    end
+    return { id = "macro-" .. entry.label, title = entry.label, macro = entry.macro or entry.label,
+        body = entry.value,
+        texture = entry.icon, icon = entry.file or "INV_Misc_QuestionMark" }
+end
+Standard.SingleOf = singleOf
+
+-- A row of a window: a menu, then each thing in it as a button of its own.
 local function singles(page)
     local list = {}
     for _, square in ipairs(AROUND) do
         local entry = page[square]
-        if entry and entry.type == "spell" then
-            list[#list + 1] = { id = "spell-" .. entry.id, title = entry.label, spell = entry.id,
-                texture = entry.icon }
-        elseif entry then
-            list[#list + 1] = { id = "macro-" .. entry.label, title = entry.label, macro = entry.label,
-                body = entry.value, texture = entry.icon, icon = entry.file }
+        if entry then
+            list[#list + 1] = singleOf(entry)
         end
     end
     return list
 end
 
--- Everyone's, on the second page of Start. A hunter has more than a page of it, and a shoulder for it.
-local function trackingMenu(class)
-    local menu = { name = "StandardTrackButton", title = "Tracking", empty = "nothing to track with",
-        collect = pagesOf(function() return trackingPage(1) end), fights = true, macro = "Tracking",
-        icon = "Ability_Tracking", group = "menus" }
-    if class == "HUNTER" then
-        local first, second = function() return trackingPage(1) end, function() return trackingPage(2) end
-        menu.titles, menu.empties = { "Tracking", "More tracking" }, { "nothing to track with", "no more" }
-        menu.tabs, menu.plainTurns = { "Ability_Tracking", "INV_Misc_Spyglass_03" }, true
-        menu.collect, menu.group = pagesOf(first, second), "class"
-        menu.rows = function()
-            local out = { { lead = menu, items = singles(first()) } }
-            if next(second()) then
-                out[2] = { items = singles(second()), tray = true }
-            end
-            return out
-        end
+-- Everyone's, to put on a button. A class may also give it a shoulder (see classLayout).
+local TRACKER = { name = "StandardTrackButton", title = "Tracking", titles = { "Tracking", "More tracking" },
+    empties = { "nothing to track with", "no more" }, tabs = { "Ability_Tracking", "INV_Misc_Spyglass_03" },
+    collect = trackingPages, fights = true, plainTurns = true, macro = "Tracking", icon = "Ability_Tracking",
+    group = "dpad", large = true }
+TRACKER.rows = function()
+    local out = {}
+    for p, page in ipairs(trackingPages()) do
+        out[p] = { lead = p == 1 and TRACKER or nil, items = singles(page), tray = p > 1 or nil }
     end
-    return menu
+    return out
 end
 
 -- A page with words its title already says taken off the name under each square ("Curse of
@@ -1329,7 +1416,10 @@ local function classLayout(class)
         return { skills, orders,
             spellGroup("StandardAspectButton", "Aspects", "Spell_Nature_RavenForm", flyout(253),
                 "^Aspect of the "),
-            [5] = trackingMenu(class) }
+            [5] = TRACKER },
+            { spellGroup("StandardStingButton", "Stings", "Ability_Hunter_Quickshot", spellList(STINGS),
+                " Sting$"),
+            spellGroup("StandardTrapButton", "Traps", "Spell_Frost_ChainsOfIce", spellList(TRAPS), " Trap$") }
     elseif class == "ROGUE" then
         return { poisonMenu(HANDS[1]), poisonMenu(HANDS[2]) }
     elseif class == "PRIEST" then
@@ -1396,8 +1486,9 @@ local function classButtons(class)
     return menus, alone
 end
 
--- The rows of the window's Class tab, for this character only. Menus with no single buttons share the
--- first row.
+-- The rows of the spellbook's Class tab (StandardTrainer), for this character only: the groups of
+-- spells first, then tracking, which any class can have, then, sharing a row, the menus with no single
+-- buttons (the pet's).
 function Standard.ClassRows()
     local out, plain = {}, {}
     for _, menu in ipairs(Standard.menus) do
@@ -1411,8 +1502,14 @@ function Standard.ClassRows()
             end
         end
     end
+    local tracking = TRACKER.rows()
+    if tracking[1].items[1] then -- nothing to track with, no row
+        for _, row in ipairs(tracking) do
+            out[#out + 1] = row
+        end
+    end
     if #plain > 0 then
-        table.insert(out, 1, { items = plain })
+        out[#out + 1] = { items = plain }
     end
     return out
 end
@@ -1437,13 +1534,22 @@ function Standard.Knows(spells)
 end
 local made = {}
 
+-- Opens one of the menus to choose a square of it, without using it (see pick).
+function Standard.PickFrom(menu, done)
+    for i, other in ipairs(Standard.menus) do
+        if other == menu and made[i] then
+            made[i].pick(done)
+        end
+    end
+end
+
 local function build()
     local _, class = UnitClass("player")
     local wanted = { START, CONSUMABLES, MARKERS, EMOTES }
-    if class ~= "HUNTER" then
-        wanted[#wanted + 1] = trackingMenu(class) -- a hunter's is among the class's, on a shoulder
-    end
     local menus, alone = classButtons(class)
+    if not TRACKER.slot then
+        wanted[#wanted + 1] = TRACKER -- no shoulder for it, so it is not among the class's
+    end
     for _, menu in ipairs(menus) do
         wanted[#wanted + 1] = menu
     end

@@ -919,7 +919,7 @@ local function fitOut(button)
     end
     layOut(button, LIST)
     button:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-    button.standardX, button.standardTrigger = searchAgain, "Sort and filter"
+    button.standardX, button.standardTrigger = searchAgain, "Filters"
     button.standardGo = function(self, dx, dy) -- Focus.lua: where the D-pad goes from here
         if dx < 0 then
             return gear[selected]
@@ -1096,8 +1096,8 @@ local function square(parent, name, slot, empty)
     button:SetSize(SIZE, SIZE)
     button.slot, button.empty = slot, empty
     button.standardCell = true -- the D-pad goes a slot at a time, as in the bags
-    button.standardWord = function() return "See the list" end
-    button.standardX, button.standardTrigger = searchAgain, "Sort and filter"
+    button.standardWord = function() return "See it" end
+    button.standardX, button.standardTrigger = searchAgain, "Filters"
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetAllPoints()
     button.border = button:CreateTexture(nil, "OVERLAY")
@@ -1171,7 +1171,7 @@ local function needRow(parent)
         box.standardWord = function()
             return boxes()[attribute.key] and "Any item" or "Require " .. attribute.says
         end
-        box.standardX, box.standardTrigger = searchAgain, "Sort and filter"
+        box.standardX, box.standardTrigger = searchAgain, "Filters"
         box:SetScript("OnClick", function(self)
             local need = boxes()
             need[attribute.key] = self:GetChecked() and true or nil
@@ -1187,6 +1187,7 @@ end
 local function filterButton(parent)
     filtering = CreateFrame("DropdownButton", "StandardAuctionFilter", parent, "WowStyle1FilterDropdownTemplate")
     filtering.resizeToText = false
+    filtering.standardByTrigger = true
     filtering:SetSize(88, 22)
     filtering:SetupMenu(function(_, menu)
         for at, attribute in ipairs(ATTRIBUTES) do
@@ -1243,9 +1244,6 @@ ns.Describe = function(link, id)
 end
 
 local function build()
-    local saved = note()
-    saved.links, saved.listed, saved.test, saved.blocked = nil, nil, nil, nil -- saved by earlier versions
-    saved.endings, saved.sort, saved.log = nil, nil, nil
     local window = AuctionHouseFrame
     panel = CreateFrame("Frame", "StandardAuctionUpgrades", window)
     panel:Hide() -- before anything can fail, so that it never lies over the window
@@ -1284,7 +1282,8 @@ local function build()
         head:SetSize(26, 24)
         head:SetPoint("TOPLEFT", panel, "TOPLEFT", tools + (i - 1) * 30, -2)
         head.key = sort.key
-        head.standardWord = function() return sort.says end
+        head.standardWord = function() return "Sort" end
+        head.standardByTrigger = true -- a trigger goes to it (Standard's Focus.lua)
         local picture = head:CreateTexture(nil, "ARTWORK")
         picture:SetTexture(sort.picture)
         picture:SetSize(20, 18)
@@ -1320,6 +1319,7 @@ local function build()
     says:SetPoint("LEFT", hider, "RIGHT", 2, 0)
     says:SetText("Hide unaffordable")
     hider.standardWord = function() return note().hide and "Show all" or "Hide" end
+    hider.standardByTrigger = true
     hider:SetScript("OnClick", function(self)
         note().hide = self:GetChecked() and true or false
         refresh()
@@ -1331,6 +1331,7 @@ local function build()
     again = CreateFrame("Button", "StandardAuctionRefresh", panel, "RefreshButtonTemplate") -- the Sell tab's
     again:SetPoint("TOPRIGHT", panel, "TOPRIGHT", 0, 2) -- its art is smaller than it
     again.standardWord = function() return "Refresh" end
+    again.standardByTrigger = true
     again:SetScript("OnClick", function()
         search()
         refresh()

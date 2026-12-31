@@ -922,7 +922,7 @@ local function choose(button)
     refresh()
 end
 
-local ACTIONS = "Amount, buy and refresh" -- what a trigger held is for
+local ACTIONS = "Actions" -- what a trigger held is for
 
 local function isLit(line)
     if line.recipe then
@@ -1013,6 +1013,7 @@ local function arrowButton(parent, name, way, word, by)
     button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     button.standardWord = function() return word end
     button.standardX, button.standardTrigger = searchAgain, ACTIONS
+    button.standardByTrigger = true
     button:SetScript("OnClick", function() change(by) end)
     return button
 end
@@ -1082,8 +1083,9 @@ local function makeSheet(right)
     local says = hider:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     says:SetPoint("LEFT", hider, "RIGHT", 2, 0)
     says:SetText("Hide learned")
+    hider.standardByTrigger = true -- a trigger goes to it (Standard's Focus.lua)
     hider.standardWord = function() return note().hideKnown and "Show all" or "Hide" end
-    hider.standardX, hider.standardTrigger = searchAgain, "Sort and filter"
+    hider.standardX, hider.standardTrigger = searchAgain, "Filters"
     hider:SetScript("OnClick", function(self)
         note().hideKnown = self:GetChecked() and true or false
         refresh()
@@ -1168,7 +1170,8 @@ local function build()
 
     again = CreateFrame("Button", "StandardAuctionPrices", panel, "RefreshButtonTemplate")
     again:SetPoint("TOPRIGHT", window, "TOPRIGHT", -10, -33)
-    again.standardWord = function() return "Refresh prices" end
+    again.standardWord = function() return "Refresh" end
+    again.standardByTrigger = true
     again:SetScript("OnClick", function()
         cancel()
         listing, queue, asking, offers, hunting, trouble = {}, {}, nil, {}, nil, nil

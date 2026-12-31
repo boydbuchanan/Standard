@@ -602,6 +602,7 @@ local function newChoice(sheet, n)
     row.button:SetSize(76, 22)
     row.button:SetPoint("RIGHT")
     row.button:SetText("Delete")
+    row.button.standardStart = n == 1 -- the D-pad starts here, or on Done with no junk to offer
     row.button:SetScript("OnClick", function() -- the window stays: the next one takes its place
         destroy(row.item)
         showChoices(choices())
@@ -627,6 +628,7 @@ local function buildConfirm()
     done:SetSize(110, 24)
     done:SetPoint("BOTTOM", sheet, "BOTTOM", 0, 14)
     done:SetText("Done")
+    done.standardStart = true
     done:SetScript("OnClick", function() confirm:Hide() end)
     confirm:Hide()
     tinsert(UISpecialFrames, "StandardBagsConfirm") -- Escape shuts it
@@ -739,6 +741,9 @@ local function build()
     coin:SetPoint("CENTER")
     junkButton:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
     junkButton:SetScript("OnClick", coinPressed)
+    junkButton.standardByTrigger = "Clean up" -- for the D-pad (Standard's Focus.lua)
+    junkButton.standardSellsJunk = true
+    junkButton.standardWord = function() return shopOpen() and "Sell junk" or "Clean up" end
     junkButton:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:SetText(shopOpen() and "Sell junk" or "Clean up", 1, 1, 1)

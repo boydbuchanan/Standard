@@ -41,6 +41,7 @@ local function widget()
     function w:SetText(t) self.value = t end
     w.SetFontObject = nothing
     function w:GetStringWidth() return 60 end
+    function w:GetStringHeight() return 30 end
     return w
 end
 
@@ -52,6 +53,7 @@ function CreateFrame(kind, name, parent, template)
     f.SetPushedAtlas, f.SetHighlightAtlas, f.SetHighlightTexture = nothing, nothing, nothing
     function f:SetNormalAtlas(a) self.normal = a end
     function f:SetFrameLevel(l) self.level = l end
+    function f:SetScale(s) self.scale = s end
     function f:CreateMaskTexture() return widget() end
     function f:EnableKeyboard(v) self.keyboard = v end
     function f:SetClampedToScreen() end
@@ -111,7 +113,7 @@ function CreateFrame(kind, name, parent, template)
     function f:CreateTexture() local t = widget() self.textures[#self.textures + 1] = t return t end
     function f:CreateFontString() local t = widget() self.strings[#self.strings + 1] = t return t end
     frames[#frames + 1] = f
-    if name then named[name] = f end
+    if name then named[name], _G[name] = f, f end -- as the game does
     return f
 end
 UIParent = CreateFrame("Frame", "UIParent")
@@ -157,6 +159,19 @@ placed = {}
 function Standard.PlaceGameMenuButton(slot) placed[#placed + 1] = slot end
 function Standard.WindowKey(command) return command == "TOGGLECHARACTER0" and "C" or nil end
 function Standard.PadIcon(n) return "pad-" .. n end
+-- Bars.lua's, on the four bars below.
+function Standard.TriggersFor(has)
+    local held = { {}, { 13 }, { 14 }, { 13, 14 } }
+    local bars = { "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton" }
+    for n, name in ipairs(bars) do
+        for i = 1, 12 do
+            if has(_G[name .. i].action) then
+                return held[n]
+            end
+        end
+    end
+    return {}
+end
 bound9 = "" -- what key 9 does
 boundSpellbook = "" -- what Alt+= does
 function GetBindingAction(key) return key == "9" and bound9 or key == "ALT-=" and boundSpellbook or "" end
@@ -220,21 +235,19 @@ flyouts = { [269] = stances,
             [248] = { { 10059, 0, true } }, [249] = {},                   -- portals
             [262] = { { 5487, 0, true }, { 768, 0, false } },             -- forms
             [264] = { { 19740, 0, true } }, [273] = { { 1022, 0, true } }, [272] = { { 25782, 0, true } },
-            [268] = { { 1494, 0, true } },
             [267] = { { 883, 0, true }, { 982, 0, true }, { 6991, 0, true }, { 2641, 0, false } },
             [259] = { { 688, 0, true }, { 697, 0, true }, { 712, 0, false } },
             [253] = { { 13163, 0, true }, { 13165, 0, true }, { 14318, 0, true }, { 5118, 0, false } },
             -- The game lists a higher rank first here.
             [270] = { { 10301, 0, true }, { 7294, 0, true }, { 465, 0, true } } }
 function GetFlyoutInfo(id) return "list", "", #(flyouts[id] or {}) end
-minimapTracking = {}
-C_Minimap = { GetNumTrackingTypes = function() return #minimapTracking end,
-    GetTrackingInfo = function(i) return minimapTracking[i] end }
 function GetFlyoutSlotInfo(id, i) return unpack(flyouts[id][i]) end
 
 -- Macros, the cursor and the action bars.
 macros, cursor, bar = {}, nil, {}
 function GetMacroInfo(i) local m = macros[i] if m then return m.name, m.icon, m.body end end
+function GetMacroSpell() end
+function GetMacroItem() end
 function GetNumMacros() return #macros, 0 end
 function CreateMacro(name, icon, body) macros[#macros + 1] = { name = name, icon = icon, body = body } end
 function EditMacro(i, name, icon, body)
@@ -283,7 +296,11 @@ function handle(f)
         f.shown = true
         if not was and f.hooks.OnShow then f.hooks.OnShow(f) end
     end
-    function h:Hide() f.shown = false end
+    function h:Hide()
+        local was = f.shown
+        f.shown = false
+        if was and f.hooks.OnHide then f.hooks.OnHide(f) end
+    end
     function h:ClearAllPoints() f.on = nil end
     function h:SetPoint(_, to) f.on = to.frame end
     function h:ClearBindings() overrides[f] = nil end
@@ -405,7 +422,7 @@ local SPELLS = { [1249506] = "Nutritious Food", [1249906] = "Nutritious Drink", 
     [2458] = "Berserker Stance", [6673] = "Battle Shout", [403215] = "Commanding Shout",
     [19746] = "Concentration Aura", [19891] = "Fire Resistance Aura", [19888] = "Frost Resistance Aura",
     [19876] = "Shadow Resistance Aura", [19740] = "Blessing of Might", [25782] = "Greater Blessing of Might",
-    [1022] = "Blessing of Protection", [1494] = "Track Beasts", [1243] = "Power Word: Fortitude",
+    [1022] = "Blessing of Protection", [1978] = "Serpent Sting", [1499] = "Freezing Trap", [1494] = "Track Beasts", [1243] = "Power Word: Fortitude",
     [21562] = "Prayer of Fortitude", [1459] = "Arcane Intellect", [23028] = "Arcane Brilliance",
     [168] = "Frost Armor", [5504] = "Conjure Water", [759] = "Conjure Mana Agate",
     [3561] = "Teleport: Stormwind", [3567] = "Teleport: Orgrimmar", [10059] = "Portal: Stormwind",
@@ -414,7 +431,7 @@ local SPELLS = { [1249506] = "Nutritious Food", [1249906] = "Nutritious Drink", 
     [24858] = "Moonkin Form", [1126] = "Mark of the Wild", [21849] = "Gift of the Wild" }
 learnt = { ["Health Funnel"] = 755 } -- what this character can cast
 C_Spell = { GetSpellName = function(id) return SPELLS[id] end,
-            PickupSpell = function(id) cursor = { "spell", id } end,
+            PickupSpell = function(id) cursor = { "spell", id, "spell", id } end, -- the fourth: its ID
             GetSpellTexture = function(id) return 1000 + id end,
             GetSpellInfo = function(name)
                 local id = learnt[name]
@@ -434,6 +451,7 @@ C_Item = {
     end,
     GetItemCount = function(id) return counts[id] or id end,
 }
+function C_Spell.GetSpellDescription(id) return "what " .. id .. " does" end
 """
 
 failures = []
@@ -450,6 +468,13 @@ lua.execute(STUBS)
 g = lua.globals()
 g.loadstring(window_lua, "Window.lua")("Standard")
 g.loadstring(source, "Grid.lua")("Standard")
+
+
+def class_squares():
+    """The squares of the Class tab, as the spellbook (StandardTrainer) lays them out."""
+    lua.execute('classSheet = CreateFrame("Frame", nil, UIParent) '
+                'Standard.Squares.layout(classSheet, Standard.ClassRows(), 6)')
+    return [f for f in g.classSheet.squares.values() if f.shown]
 
 
 def fire(event):
@@ -514,15 +539,21 @@ def new_uses(action):
     return used()[before:]
 
 
+def tab_of(sheet, g_=None):
+    """What a page's title tab says."""
+    world_ = g_ or g
+    return [f for f in world_.frames.values() if world_.rawequal(f.parent, sheet) and len(f.strings) == 1][0].strings[1].value
+
+
 def headings():
-    """The note under each page's title: what it has none of."""
-    return [menu.refs[f"page{p}"].strings[1].value for p in range(1, 4)]
+    """What each page's title says it has none of."""
+    notes = [tab_of(menu.refs[f"page{p}"]).partition(": ")[2] for p in range(1, 4)]
+    return [n[:1].upper() + n[1:] for n in notes]
 
 
 def page_titles():
-    """The title each page puts in the window's title bar."""
-    return [f.strings[1].value for p in range(1, 4) for f in g.frames.values()
-            if g.rawequal(f.parent, menu.refs[f"page{p}"]) and len(f.strings) == 1]
+    """The title on each page's tab."""
+    return [tab_of(menu.refs[f"page{p}"]).partition(": ")[0] for p in range(1, 4)]
 
 
 def selected():
@@ -556,19 +587,19 @@ def said(menu_name):
 
 
 check("a bar under the menu says what the buttons do",
-      said("StandardFoodButton") == ["dpad Use that square", "lb+rb Page", " Same button: the middle", "b Close"]
-      and said("StandardStartButton") == ["dpad Use that square", "lb+rb Page", "start Game menu", "b Close"])
-check("every square but the middle has an arrow of its own",
-      all(arrow(i) is not None for i in (1, 2, 3, 4, 6, 7, 8, 9)) and arrow(5) is None and arrow(14) is None)
+      said("StandardFoodButton") == ["dpad Use", "a Middle", "b Close"]
+      and said("StandardStartButton") == ["dpad Open", "a Game menu", "b Close"])
+check("the shoulders are pictured by the tabs instead",
+      sorted(t.atlas for f in g.frames.values() if g.rawequal(f.parent, g.named["StandardStartButtonMenu"])
+             for t in f.textures.values() if t.atlas in ("pad-9", "pad-10")) == ["pad-10", "pad-9"])
+check("each arm of the D-pad has an arrow at its end, and nothing else has",
+      all(arrow(i) is not None for i in (2, 4, 6, 8)) and all(arrow(i) is None for i in (1, 3, 5, 7, 9, 14)))
 def place(i):
     """Where an arrow is, from the menu's top left: across, and down."""
     point = g.named[f"StandardFoodButtonCell{i}"].arrow.point
     return point[4], -point[5]
 
 
-check("the corner arrows are in line with the others, both ways",
-      all(place(c)[0] == place(side)[0] and place(c)[1] == place(end)[1]
-          for c, side, end in ((1, 4, 2), (3, 6, 2), (7, 4, 8), (9, 6, 8))))
 check("and every arm is as long as the others",
       place(2)[0] - place(4)[0] == place(4)[1] - place(2)[1] == place(6)[0] - place(2)[0]
       == place(8)[1] - place(4)[1])
@@ -579,7 +610,7 @@ def top(i):
 check("an icon and its name are centred together: as far from the arrow above as from the one below",
       top(2) - place(2)[1] == place(8)[1] - (top(8) + 48 + 14))
 check("bright where that way does something, faint where it does not",
-      [arrow(i) for i in (2, 4, 6, 8)] == [1, 1, 1, 1] and [arrow(i) for i in (1, 3, 7, 9)] == [0.25] * 4)
+      [arrow(i) for i in (2, 4, 6, 8)] == [1, 1, 1, 1])
 check("every square has its name", cells[2].name.value == "Food" and cells[4].name.value == "Health"
       and cells[10].name.value == "item 6")
 check("closed to start with, and nothing bound", menu.shown is False and not g.down("UP"))
@@ -591,13 +622,13 @@ button()
 check("opens on Best with the middle aimed", menu.shown and showing() == [1] and cursor() == 5 and used() == []
       and g.rawequal(menu.refs["mark"].on, cells[5]))
 def glow_of(frame):
-    """The glows on a frame: our frames of added light, one strip per side and ring."""
+    """The glows on a frame: our frames of added light, one picture cut in nine."""
     return [f for f in g.frames.values() if f.parent is not None and g.rawequal(f.parent, frame)
             and len(f.textures) > 0 and all(t.blend == "ADD" for t in f.textures.values())]
 
 
 check("the glow round the aimed square, on all four sides",
-      len(glow_of(menu.refs["mark"])) == 1 and len(glow_of(menu.refs["mark"])[0].textures) % 4 == 0)
+      len(glow_of(menu.refs["mark"])) == 1 and len(glow_of(menu.refs["mark"])[0].textures) == 9)
 check("with no bandage the middle is a cancel",
       new_uses(button) == [] and menu.shown is False and cells[5].icon.texture.endswith("Pass-Up")
       and cells[5].attributes["type"] is None and cells[5].name.value == "Cancel")
@@ -781,7 +812,8 @@ def chosen(*keys):
         g.down(key)
     for key in keys:
         g.up(key)
-    return [d.replace("/click ", "").replace("MicroButton", "") for d in did()[before:]]
+    return [d.replace("/click ", "").replace("MicroButton", "").replace("StandardSpellbookButton", "Spellbook")
+            for d in did()[before:]]
 
 
 tap("ESCAPE")
@@ -805,16 +837,16 @@ check("a fight starting hands the keys back too", not g.down("="))
 check("character, talents, spellbook and quest log are the four directions",
       chosen("UP") == ["Character"] and chosen("RIGHT") == ["Talent"] and chosen("LEFT") == ["Spellbook"]
       and chosen("DOWN") == ["QuestLog"])
-check("professions, legacy, guild and group finder are the corners",
-      chosen("UP", "LEFT") == ["Profession"] and chosen("UP", "RIGHT") == ["Legacy"]
+check("professions, social, guild and group finder are the corners",
+      chosen("UP", "LEFT") == ["Profession"] and chosen("UP", "RIGHT") == ["QuickJoinToastButton"]
       and chosen("DOWN", "LEFT") == ["Guild"] and chosen("DOWN", "RIGHT") == ["LFD"])
 reopen_start()
 tap("0")
 second = {i: g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"] for i in range(1, 10)
           if g.named[f"StandardStartButtonCell{9 + i}"].attributes["macrotext"]}
-check("social, group, moving actions, collections, shop and target icons are on the second tab",
-      second == {1: "/click StandardSelfButton", 2: "/click QuickJoinToastButton", 3: "/click StandardEditBarsButton",
-                 4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton", 7: "/click StandardTrackButton", 8: "/click StandardMarkerButton"}
+check("party, legacy, editing actions, collections and shop are on the second tab, and nothing else",
+      second == {1: "/click StandardSelfButton", 2: "/click LegacyMicroButton", 3: "/click StandardEditBarsButton",
+                 4: "/click CollectionsMicroButton", 6: "/click StoreMicroButton"}
       and start_menu.attributes["page"] == 2)
 markers = {i: g.named[f"StandardMarkerButtonCell{i}"].attributes["macrotext"] for i in range(1, 10)}
 check("target icons: skull up, cross left, square right, moon down, and none in the middle",
@@ -893,7 +925,8 @@ def title(g, start):
 
 def note(g, opener):
     """What a menu's first page says it has none of."""
-    return g.named[f"{opener}Menu"].refs["page1"].strings[1].value
+    said_ = tab_of(g.named[f"{opener}Menu"].refs["page1"], g).partition(": ")[2]
+    return said_[:1].upper() + said_[1:]
 
 
 def on_bar(g, button):
@@ -920,9 +953,7 @@ def shoulders(g):
 
 # A warlock: pet skills, pet orders and food.
 lua, g = world("WARLOCK", pet=True)
-# Abilities already on two of the starting slots, and the Character button an earlier version put down.
-g.CreateMacro("Character", 1, "/click CharacterMicroButton", False)
-lua.execute('bar[MultiBarRightButton9.action] = { "macro", 1 }')
+# Abilities already on two of the starting slots.
 lua.execute('bar[MultiBarBottomLeftButton9.action] = { "spell", 686 } '
             'bar[MultiBarBottomRightButton10.action] = { "spell", 172 }')
 login(g)
@@ -934,8 +965,7 @@ check("a warlock gets pet skills, orders, banes, curses, demons, stones, and buf
 check("skills, orders, banes, curses, demons and stones on the six shoulder spots",
       shoulders(g) == ["Pet", "Orders", "Bane", "Curse", "Demon", "Stone"])
 check("the game's menus are on no shoulder",
-      any("class actions now" in t for t in g.printed.values())
-      and "/click CharacterMicroButton" not in [on_bar(g, n + str(i)) for n in (
+      "/click CharacterMicroButton" not in [on_bar(g, n + str(i)) for n in (
           "ActionButton", "MultiBarBottomLeftButton", "MultiBarBottomRightButton", "MultiBarRightButton")
           for i in range(1, 13)])
 check("what was on a slot used moved to a free one", on_bar(g, "MultiBarBottomLeftButton1") == 686
@@ -1029,7 +1059,7 @@ check("a first pet summoned in a fight can be used",
 
 # A hunter: the second page is Pet Utilities.
 lua, g = world("HUNTER", pet=True)
-lua.execute('learnt = { ["Mend Pet"] = 136, ["Feed Pet"] = 6991 }')
+lua.execute('learnt = { ["Mend Pet"] = 136, ["Feed Pet"] = 6991, ["Track Beasts"] = 1494 }')
 login(g)
 check("a hunter mends, and can feed",
       g.named["StandardPetButtonCell2"].attributes["spell"] == "Mend Pet"
@@ -1037,6 +1067,16 @@ check("a hunter mends, and can feed",
 check("pet care lists what has been learnt, up right down first",
       [g.named[f"StandardPetButtonCell{9 + i}"].attributes["spell"] for i in (2, 6, 8, 4)]
       == ["Call Pet", "Revive Pet", "Feed Pet", None] and title(g, "Pet care") == ["Pet care"])
+
+lua.execute('learnt["Serpent Sting"], learnt["Freezing Trap"] = 1978, 1499')
+event(g, "SPELLS_CHANGED")
+check("stings and traps are menus of their own, with no shoulder taken",
+      squares(g, "StandardStingButton") == {2: "Serpent Sting"} and squares(g, "StandardTrapButton") == {2: "Freezing Trap"}
+      and g.named["StandardStingButtonCell2"].name.value == "Serpent"
+      and g.named["StandardTrapButtonCell2"].name.value == "Freezing")
+check("the class's groups are above the pet's menus",
+      [f.item.title for f in class_squares() if f.item.title in ("Aspects", "Stings", "Traps", "Pet skills", "Pet orders")]
+      == ["Aspects", "Stings", "Traps", "Pet skills", "Pet orders"])
 
 check("aspects are a menu of their own on RT + LB, not a page of pet skills",
       g.named["StandardPetButtonTab3"] is None
@@ -1048,13 +1088,13 @@ check("tracking is on LT + RT + LB, without the Track",
       and g.named["StandardTrackButtonCell2"].name.value == "Beasts")
 lua.execute("""
 tracked = {}
-for _, row in ipairs(Standard.ClassRows()) do
-    for _, item in ipairs(row.items) do
-        if row.lead and row.lead.name == "StandardTrackButton" then tracked[#tracked + 1] = item.title end
+for _, menu in ipairs(Standard.menus) do
+    if menu.name == "StandardTrackButton" then
+        for _, item in ipairs(menu.rows()[1].items) do tracked[#tracked + 1] = item.title end
     end
 end
 """)
-check("and has its own row on the Class tab", list(g.tracked.values()) == ["Beasts"])
+check("and has its own row in the Standard window", list(g.tracked.values()) == ["Beasts"])
 pet_menu = g.named["StandardPetButtonMenu"]
 g.click("StandardPetButton", "LeftButton", False)
 check("with the trigger held the shoulders are not the menu's, so the same button still closes it",
@@ -1123,7 +1163,7 @@ check("the best rank of each kind, for the main hand and the off hand",
 check("with how many are left", g.named["StandardMHPoisonButtonCell2"].count.value == "6949")
 check("and works by direction", acts(g, "StandardMHPoisonButton", "UP") == ["/use item:6949\n/use 16"])
 g.Standard.commands.actions()
-poison = {f.item.title: f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown}
+poison = {f.item.title: f for f in class_squares()}
 poison["Instant MH"].scripts.OnDragStart(poison["Instant MH"])
 check("a single poison button names its hand",
       g.macros[g.cursor[2]].body == "#showtooltip item:6949\n/use item:6949\n/use 16")
@@ -1137,16 +1177,12 @@ check("it follows the rank carried",
 
 # A shaman, who had the one Totems button before.
 lua, g = world("SHAMAN")
-g.CreateMacro("Totems", 1, "/click StandardTotemButton", False)
-lua.execute('bar[MultiBarBottomLeftButton9.action] = { "macro", 1 }')
 login(g)
 check("a shaman gets a menu for each element, weapon buffs and buffs", [m.name for m in g.Standard.menus.values()]
       == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton", "StandardTrackButton", "StandardEarthButton", "StandardFireButton",
           "StandardWaterButton", "StandardAirButton", "StandardBuffButton", "StandardClassBuffButton"])
 check("earth, fire, water, air, weapon buffs and buffs on their shoulders",
       shoulders(g) == ["Earth", "Fire", "Water", "Air", "Buff", "ClassBuff"])
-check("the old Totems macro is now Earth's",
-      sorted(m.name for m in g.macros.values() if "Totem" in m.body or "EarthButton" in m.body) == ["Earth totems"])
 check("each element's menu has its totems",
       squares(g, "StandardEarthButton") == {2: "Stoneskin Totem", 6: "Earthbind Totem"}
       and squares(g, "StandardFireButton") == {2: "Searing Totem"}
@@ -1170,7 +1206,7 @@ check("then does it all afterwards", on_bar(g, "MultiBarBottomLeftButton9") == "
 
 # A warrior.
 lua, g = world("WARRIOR")
-lua.execute('learnt = { ["Battle Stance"] = 2457, ["Defensive Stance"] = 71 }')
+lua.execute('learnt = { ["Battle Stance"] = 2457, ["Defensive Stance"] = 71, ["Track Beasts"] = 1494 }')
 login(g)
 check("a warrior gets buffs, and the stances menu with no spot", [m.name for m in g.Standard.menus.values()]
       == ["StandardStartButton", "StandardFoodButton", "StandardMarkerButton", "StandardEmoteButton", "StandardTrackButton", "StandardClassBuffButton",
@@ -1201,12 +1237,17 @@ for row in rows:
     g.GameTooltip.SetText = lua.eval("function(self, t) self.title = t end")
     row.scripts.OnEnter(row)
     titles.append(row.item.title)
-check("the window lists every button of ours", window.shown is True and titles ==
+check("the window lists every button of ours, the D-pad menus on the first tab", window.shown is True and titles ==
       ["Consumables", "Food", "Water", "Bandage", "Health pot", "Mana pot",
-       "Attack", "Jump", "Bomb",
-       "Menus", "Target icons", "Emotes", "Tracking", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
-       "Group finder", "Collections", "Shop", "Bags", "Social", "Loot and group", "Move actions",
-       "Buffs", "Stances", "Battle", "Defensive", "Berserker"])
+       "Tracking", "Beasts", "Target icons", "Emotes", "Attack", "Jump", "Bomb",
+       "Menus", "Character", "Spellbook", "Talents", "Professions", "Legacy", "Quest log", "Guild",
+       "Group finder", "Collections", "Shop", "Bags", "Social", "Party", "Edit actions"])
+# The class's own, as the spellbook's first tab has them.
+for row in class_squares():
+    rows.append(row)
+    titles.append(row.item.title)
+check("and this class's menus are for the spellbook, with tracking after them", titles[-7:]
+      == ["Buffs", "Stances", "Battle", "Defensive", "Berserker", "Tracking", "Beasts"])
 
 
 def place_of(name):
@@ -1216,13 +1257,22 @@ def place_of(name):
 
 
 closes = [f for f in g.frames.values() if f.normal == "RedButton-Exit"]
-check("every window has its X, drawn above the game's border (500) and title bar (510)",
-      len(closes) == 8 and all(f.level > 510 for f in closes))
+check("the window and the menus with names have an X, the icon-only menus none",
+      len(closes) == 4 and all(f.level > 510 for f in closes))
+
+# Icons only: the other menus have no names and no bar, but a bar while a square is being chosen.
+food, stances = g.named["StandardFoodButtonMenu"], g.named["StandardStanceButtonMenu"]
+check("the menus with names show them, with a bar saying what the buttons do",
+      g.named["StandardFoodButtonCell2"].name.hidden is False and food.bar.shown is True
+      and food.width == 252)
+check("the rest are smaller, icons only, with no bar",
+      g.named["StandardStanceButtonCell2"].name.hidden is True and stances.bar.shown is False
+      and stances.width == 164)
 
 
 check("the consumables are one row of the same grid, above the rest",
-      [place_of(n) for n in ("Consumables", "Food", "Mana pot", "Attack", "Bomb")]
-      == [(0, 0), (1, 0), (5, 0), (0, 1), (2, 1)])
+      [place_of(n) for n in ("Consumables", "Food", "Mana pot", "Tracking", "Target icons", "Emotes", "Attack", "Bomb")]
+      == [(0, 0), (1, 0), (5, 0), (0, 1), (0, 2), (1, 2), (0, 3), (2, 3)])
 check("a class menu is a row like it, with its spells",
       [place_of(n) for n in ("Buffs", "Stances", "Battle", "Defensive")] == [(0, 0), (0, 1), (1, 1), (2, 1)])
 lua.execute("cursor = nil")
@@ -1287,7 +1337,6 @@ check("a press on a square puts it in the window's hand, and shows it",
       prompt.shown is True and g.cursor[1] == "macro" and held_name() == "Food")
 check("while it is up, the presses are its own",
       prompt.keyboard is True and prompt.pad is True and prompt.propagate is False)
-check("and every bar is shown", g.placed[len(g.placed)] is True)
 tap_key("PAD1")
 check("a button that is taken says so and waits for another", prompt.shown is True and said("Pick another"))
 down("PADLTRIGGER")
@@ -1299,7 +1348,6 @@ up("PADLTRIGGER")
 check("LT and D-pad up puts it on the left trigger's bar, and on an empty one that is that",
       prompt.shown is False and on_bar(g, "MultiBarBottomLeftButton2").startswith("#showtooltip"))
 check("and says so on screen", "LT + D-pad up" in g.UIErrorsFrame.last and g.cursor is None)
-check("the bars go back to how they were", g.placed[len(g.placed)] is False)
 food.scripts.OnClick(food)
 tap_key("PAD2")
 check("B cancels", prompt.shown is False and g.cursor is None)
@@ -1354,16 +1402,14 @@ g.Standard.commands.actions()
 lua.execute("bar, macros, cursor = saved, {}, nil") # leave the bars as they were
 sheets = [f for f in g.frames.values()
           if f.parent and g.rawequal(f.parent, window) and f.template is None and not f.scripts["OnClick"]]
-check("four tabs, settings showing first", [sheet.shown for sheet in sheets] == [True, False, False, False])
+check("three tabs, settings showing first", [sheet.shown for sheet in sheets] == [True, False, False])
 check("the window says which tab is showing, so the shoulders can turn them",
-      (window.numTabs, window.selectedTab, len(window.Tabs)) == (4, 1, 4)
+      (window.numTabs, window.selectedTab, len(window.Tabs)) == (3, 1, 3)
       and g.rawequal(window.Tabs[3], g.named["StandardActionsTab3"]))
 g.named["StandardActionsTab2"].scripts.OnClick(g.named["StandardActionsTab2"])
-check("then our own buttons", [sheet.shown for sheet in sheets] == [False, True, False, False])
+check("then our own buttons", [sheet.shown for sheet in sheets] == [False, True, False])
 g.named["StandardActionsTab3"].scripts.OnClick(g.named["StandardActionsTab3"])
-check("then the game's menus", [sheet.shown for sheet in sheets] == [False, False, True, False])
-g.named["StandardActionsTab4"].scripts.OnClick(g.named["StandardActionsTab4"])
-check("then the class's", [sheet.shown for sheet in sheets] == [False, False, False, True])
+check("then the game's menus", [sheet.shown for sheet in sheets] == [False, False, True])
 g.named["StandardActionsTab1"].scripts.OnClick(g.named["StandardActionsTab1"])
 
 # One consumable to a button: a macro naming the best one, rewritten as the bags change.
@@ -1401,16 +1447,6 @@ check("it catches up after", macro("Health pot")[0].endswith("item:13"))
 drag("Health pot")
 check("dragging it again makes no second one", len(g.macros) == count)
 
-# What an earlier version left behind.
-lua.execute('macros = { { name = "Food", body = "/click StandardFoodButton" }, '
-            '{ name = "Consumables", body = "/click StandardUseButton" }, '
-            '{ name = "Mine", body = "/click StandardFoodButton" } }')
-event(g, "PLAYER_REGEN_ENABLED")
-check("the old food and consumables macros both open the one menu",
-      [(m.name, m.body) for m in g.macros.values()][:3]
-      == [("Consumables", "/click StandardFoodButton"), ("Consumables", "/click StandardFoodButton"),
-          ("Mine", "/click StandardFoodButton")])
-
 # Settings.
 buttons = {f.label: f for f in g.frames.values() if f.template == "UIPanelButtonTemplate"}
 
@@ -1441,11 +1477,14 @@ def red(name):
 
 
 check("the chosen of a pair is red and the other smooth, and neither is greyed",
-      all(buttons[name].enabled is not False for name in ("All", "Active", "Bars", "Pads")))
+      all(buttons[name].enabled is not False for name in ("All", "Active", "Bars", "Pads", "Flat")))
 check("All and Active", g.view == "active" and red("Active") and not red("All"))
 check("drawn as Pads to start with", red("Pads") and not red("Bars"))
 press("Bars")
 check("and as Bars when chosen", g.kind == "bars" and red("Bars") and not red("Pads"))
+press("Flat")
+check("or Flat", g.kind == "flat" and red("Flat") and not red("Bars"))
+press("Bars")
 box = [f for f in g.frames.values() if f.template == "UICheckButtonTemplate"][0]
 check("the bars box is ticked", box.checked is True)
 box.checked = False
@@ -1475,7 +1514,7 @@ g.named["StandardActionsTab3"].scripts.OnClick(g.named["StandardActionsTab3"])
 menu_button.scripts.OnClick(menu_button)
 check("it closes the Game Menu and opens the settings",
       g.GameMenuFrame.shown is False and window.shown is True
-      and [sheet.shown for sheet in sheets] == [True, False, False, False])
+      and [sheet.shown for sheet in sheets] == [True, False, False])
 menu_button.scripts.OnClick(menu_button)
 check("and leaves them open if they already are", window.shown is True)
 g.Standard.commands.actions()
@@ -1541,42 +1580,52 @@ event(g, "PLAYER_ENTERING_WORLD")
 g.Standard.commands.actions()
 xs = sorted({f.point[4] for f in g.frames.values() if f.scripts["OnDragStart"]})
 def columns(cells):
-    return sorted({g.named[f"{m}Cell{i}"].point[4] for m in ("StandardFoodButton", "StandardStanceButton",
+    return sorted({g.named[f"{m}Cell{i}"].point[4] for m in ("StandardFoodButton",
                                                             "StandardStartButton") for i in cells})
-check("the window and every menu share one spacing",
-      xs == [30 + 100 * c for c in range(6)] and columns((2, 4, 5, 6, 8)) == [42, 142, 242])
-check("the corner squares are smaller, and stand out further to clear the cross", columns((1, 3, 7, 9)) == [42, 250])
+def apart(cells):
+    """The gaps between the columns those squares stand in, on the menus with names."""
+    at = columns(cells)
+    return [round(b - a, 3) for a, b in zip(at, at[1:])]
 
-# A paladin's Class tab: a row for each menu, the window as wide as the longest.
+
+check("the window and the menus with names share one spacing",
+      xs == [30 + 100 * c for c in range(6)] and apart((2, 4, 5, 6, 8)) == [100, 100])
+check("the corner squares are smaller, and stand out further to clear the cross", apart((1, 3, 7, 9)) == [208])
+
+# A paladin: a row for each menu on the Class tab, as wide as the longest.
 lua, g = world("PALADIN")
 lua.execute('learnt = {} for _, id in ipairs({ 20154, 20162, 20375 }) do learnt[C_Spell.GetSpellName(id)] = id end')
 login(g)
-g.Standard.commands.actions()
-window = g.named["StandardActionsWindow"]
-shown = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]
+shown = class_squares()
 at = {f.item.title: ((f.point[4] - 30) / 76, (-f.point[5] - 50) / 76) for f in shown}
 check("seals, res auras, buffs and auras are rows of their own", at["Seals"] == (0, 0) and at["Command"] == (3, 0)
       and at["Res Auras"] == (0, 1) and at["Buffs"] == (0, 2) and at["Protection"] == (2, 2)
       and at["Auras"] == (0, 4) and at["Retribution"] == (1, 4))
-g.named["StandardActionsTab4"].scripts.OnClick(g.named["StandardActionsTab4"])
+check("the widest row sets the columns", g.Standard.Squares.columns(g.Standard.ClassRows()) == 6)
+g.Standard.commands.actions()
+window = g.named["StandardActionsWindow"]
+shown = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown
+         and not g.rawequal(f.parent, g.classSheet)]
+g.named["StandardActionsTab2"].scripts.OnClick(g.named["StandardActionsTab2"])
 art = [f for f in g.frames.values() if f.template == "PortraitFrameFlatBaseTemplate" and g.rawequal(f.parent, window)]
-check("the tab in use names the window", art[0].title == "Class")
+check("the tab in use names the window", art[0].title == "Standard")
 def size_on(t):
     g.named[f"StandardActionsTab{t}"].scripts.OnClick(g.named[f"StandardActionsTab{t}"])
     return window.width, window.height
 
 
-sizes = {size_on(t) for t in range(1, 5)}
+sizes = {size_on(t) for t in range(1, 4)}
 check("the window is one size on every tab", len(sizes) == 1)
-check("and tall enough for the tabs down its side", window.height >= 36 + 4 * 55 + 8)
+check("and tall enough for the tabs down its side", window.height >= 36 + 3 * 55 + 8)
 narrow = window.width
 lua.execute('for _, id in ipairs({ 980, 702, 8017, 324 }) do learnt[C_Spell.GetSpellName(id)] = id end')
 g.Standard.commands.actions()
 g.Standard.commands.actions()
 check("opening it again makes no new squares",
-      len([f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown]) == len(shown))
+      len([f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown
+           and not g.rawequal(f.parent, g.classSheet)]) == len(shown))
 check("six columns until a row needs more", narrow == 2 * 30 + 5 * 76 + 48 and window.width == narrow
-      and {size_on(t)[0] for t in range(1, 5)} == {narrow})
+      and {size_on(t)[0] for t in range(1, 4)} == {narrow})
 
 # A mage.
 lua, g = world("MAGE")
@@ -1621,43 +1670,423 @@ check("the forms menu has the way out too",
       squares(g, "StandardFormButton") == {2: "Bear Form", 6: "/cancelform"}
       and g.named["StandardFormButtonCell6"].name.value == "Caster")
 g.Standard.commands.actions()
-caster = [f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown and f.item.title == "Caster"][0]
+caster = [f for f in class_squares() if f.item.title == "Caster"][0]
 count = len(g.macros)
 caster.scripts.OnDragStart(caster)
 check("caster drags from the Class tab as the same macro",
       g.macros[g.cursor[2]].body == "/cancelform" and len(g.macros) == count)
 
-# A character set up by the version before: its buttons on the shoulders give way, once.
-lua, g = world("WARRIOR")
-lua.execute('StandardDB = { shortcuts = { Curses = { StandardStanceButton = true, ["menu-Character"] = true } } } '
-            'learnt = { ["Battle Stance"] = 2457 }')
-g.CreateMacro("Stances", 1, "/click StandardStanceButton", False)
-g.CreateMacro("Character", 1, "/click CharacterMicroButton", False)
-g.CreateMacro("Mine", 1, "/dance", False)
-lua.execute('bar[MultiBarBottomLeftButton9.action] = { "macro", 1 } '
-            'bar[MultiBarRightButton9.action] = { "macro", 2 } '
-            'bar[MultiBarBottomRightButton9.action] = { "macro", 3 }')
-login(g)
-check("the old stances and game menus come off, and anything else stays",
-      shoulders(g) == ["/cast Battle Stance", None, "/dance", "ClassBuff", None, None] and g.cursor is None)
-g.CreateMacro("Talents", 1, "/click TalentMicroButton", False)
-lua.execute('bar[MultiBarRightButton9.action] = { "macro", #macros }')
-event(g, "PLAYER_ENTERING_WORLD")
-check("only once: what you put there afterwards is left", on_bar(g, "MultiBarRightButton9")
-      == "/click TalentMicroButton")
-
 # Tracking is for whoever can track: a miner and herbalist who is no hunter, a paladin.
 lua, g = world("PALADIN")
-lua.execute('local names, of = { [2383] = "Find Herbs", [2580] = "Find Minerals", [5502] = "Sense Undead", '
-            '[9001] = "Find Something New" }, C_Spell.GetSpellName '
+lua.execute('local names, of = { [2383] = "Find Herbs", [2580] = "Find Minerals", [5502] = "Sense Undead" }, '
+            'C_Spell.GetSpellName '
             'function C_Spell.GetSpellName(id) return names[id] or of(id) end '
-            'learnt = { ["Find Herbs"] = 2383, ["Sense Undead"] = 5502, ["Find Something New"] = 9001 } '
-            'minimapTracking = { { type = "spell", spellID = 9001 }, { type = "other" } }')
+            'learnt = { ["Find Herbs"] = 2383, ["Sense Undead"] = 5502 }')
 login(g)
-check("every class gets tracking, with what it has learnt, the game's own list too",
-      squares(g, "StandardTrackButton")
-      == {2: "Track Beasts", 4: "Find Something New", 6: "Sense Undead", 8: "Find Herbs"}
-      and g.named["StandardTrackButtonCell8"].name.value == "Herbs")
+check("every class gets tracking, with what it has learnt",
+      squares(g, "StandardTrackButton") == {2: "Sense Undead", 6: "Find Herbs"}
+      and g.named["StandardTrackButtonCell6"].name.value == "Herbs")
+track, pages_of = g.named["StandardTrackButtonMenu"], g.named["StandardTrackButtonTab1"]
+second = track.refs["page2"]
+g.click("StandardTrackButton", "LeftButton", False)
+edges = [t for p in (1, 2) for t in track.refs[f"page{p}"].textures.values() if t.atlas == "common-sidetab-selected"]
+check("the second page stays hidden, and no tab's edge shows", second.shown is False and len(edges) == 2
+      and all(t.hidden for t in edges))
+g.down("ESCAPE")
+check("up to eight is one page, with no tabs",
+      track.attributes["pages"] == 1 and pages_of.shown is False and g.named["StandardTrackButtonTab2"].shown is False)
+
+# The second page is for whoever has more than eight, asked of no class.
+lua, g = world("PALADIN")
+lua.execute('local of = C_Spell.GetSpellName '
+            'function C_Spell.GetSpellName(id) return "Find " .. id == of(id) and of(id) or "Find " .. id end '
+            'learnt = {} for _, id in ipairs({ 1494, 19883, 19884, 19885, 19880, 19878, 19882, 19879 }) do '
+            'learnt["Find " .. id] = id end')
+login(g)
+track = g.named["StandardTrackButtonMenu"]
+check("eight fill the first", track.attributes["pages"] == 1 and len(squares(g, "StandardTrackButton")) == 8)
+lua.execute('learnt["Find 2383"] = 2383')
+event(g, "SPELLS_CHANGED")
+check("a ninth starts a second, with its tabs",
+      track.attributes["pages"] == 2 and g.named["StandardTrackButtonTab1"].shown is True
+      and g.named["StandardTrackButtonTab2"].shown is True
+      and g.named["StandardTrackButtonCell11"].attributes["spell"] == "Find 2383")
+
+# Target icons and emotes are one square each: X, or a right click, opens the menu to choose one.
+lua, g = world("WARRIOR")
+login(g)
+g.Standard.commands.actions()
+window = g.named["StandardActionsWindow"]
+square = {f.item.title: f for f in g.frames.values() if f.scripts["OnDragStart"] and f.shown}
+icons = square["Target icons"]
+check("they say what X does, and are marked as D-pad menus, as every menu is",
+      icons.toChooser()[1] == "Choose" and icons.standardX is not None and square["Emotes"].standardX is not None
+      and square["Food"].standardX is None and square["Consumables"].standardX is None
+      and any(t.atlas == "pad-15" for t in icons.textures.values())
+      and not any(t.atlas == "pad-15" for t in square["Food"].textures.values()))
+
+
+def press_x(button):
+    chooser = button.standardX()[0]
+    chooser.scripts.OnClick(chooser)
+
+
+def direction(*keys):
+    for key in keys:
+        g.down(key)
+    for key in keys:
+        g.up(key)
+
+
+markers = g.named["StandardMarkerButtonMenu"]
+press_x(icons)
+prompt = g.named["StandardBindPrompt"]
+check("X opens the menu itself", markers.shown is True and window.shown is False and prompt is None)
+direction("PADDUP")
+prompt = g.named["StandardBindPrompt"]
+check("a direction chooses that square to put on a button, and does not use it",
+      markers.shown is False and prompt.shown is True and prompt.square.name.value == "Skull"
+      and len(list(g.did.values())) == 0 and window.shown is True)
+skull = g.macros[g.cursor[2]]
+check("its macro puts the icon on, with the icon for a picture", skull.body == "/tm 8" and skull.icon == 137008)
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+press_x(icons)
+direction("PADDUP", "PADDLEFT")
+check("a corner is two directions, as ever", prompt.square.name.value == "Triangle")
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+press_x(icons)
+g.down("PAD1")
+g.up("PAD1")
+check("and A is the middle", prompt.square.name.value == "No icon" and markers.shown is False)
+check("No icon has the game's Pass picture on its macro", g.macros[g.cursor[2]].icon == 130775)
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+press_x(icons)
+g.down("PAD2")
+check("B goes back to the window with nothing chosen",
+      markers.shown is False and window.shown is True and prompt.shown is False and g.cursor is None)
+icons.scripts.OnClick(icons, "RightButton")
+check("a right click does what X does", markers.shown is True)
+g.click("StandardMarkerButtonCell2", "LeftButton", False)
+check("and a click on a square chooses it", prompt.square.name.value == "Skull" and len(list(g.did.values())) == 0)
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+g.Standard.commands.actions()
+g.click("StandardMarkerButton", "LeftButton", False)
+direction("PADDUP")
+check("opened as a menu again, it does its action", list(g.did.values()) == ["/tm 8"] and markers.shown is False)
+check("and the middle's extra key is not left behind", not g.down("PAD1"))
+g.Standard.commands.actions()
+press_x(square["Emotes"])
+direction("PADDRIGHT")
+check("an emote too, with its own picture on the macro",
+      prompt.square.name.value == "Cheer" and g.macros[g.cursor[2]].body == "/cheer"
+      and g.macros[g.cursor[2]].icon == "Ability_Warrior_BattleShout")
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+
+# The spellbook (StandardTrainer).
+trainer = {n: (root / "StandardTrainer" / f"{n}.lua").read_text(encoding="utf-8") for n in ("Spellbook", "Ranks")}
+BOOK = r"""
+Enum = { SpellBookSpellBank = { Player = 0, Pet = 1 }, SpellBookItemType = { Spell = 1, FutureSpell = 2, Flyout = 4 } }
+local function spell(name, id, rank, more)
+    local info = { itemType = 1, name = name, spellID = id, iconID = 500 + id, subName = rank and "Rank " .. rank or "" }
+    for k, v in pairs(more or {}) do info[k] = v end
+    return info
+end
+newSpell = spell
+book = { spell("Attack", 6603), spell("Heroic Strike", 78, 1, { low = true }), spell("Heroic Strike", 284, 2),
+         spell("Toughness", 12299, 1, { isPassive = true }), spell("Cleave", 845, 1, { itemType = 2 }),
+         spell("Rend", 772, 1) }
+lines = { { name = "General", iconID = 136000, itemIndexOffset = 0, numSpellBookItems = 1 },
+          { name = "Arms", iconID = 132000, itemIndexOffset = 1, numSpellBookItems = 5 } }
+picked = {}
+C_SpellBook = {
+    GetNumSpellBookSkillLines = function() return #lines end,
+    GetSpellBookSkillLineInfo = function(i) return lines[i] end,
+    GetSpellBookItemInfo = function(slot, bank) if bank == 0 then return book[slot] end end,
+    IsSpellBookItemLowRank = function(slot) return book[slot].low == true end,
+    PickupSpellBookItem = function(slot) picked[#picked + 1] = slot cursor = { "spell", slot, "spell", book[slot].spellID } end,
+    HasPetSpells = function() end,
+}
+function GetActionInfo(slot) local a = bar[slot] if a then return a[1], a[2] end end
+local nameOf = C_Spell.GetSpellName
+function C_Spell.GetSpellName(id)
+    for _, info in ipairs(book) do if info.spellID == id then return info.name end end
+    return nameOf(id)
+end
+function C_Spell.GetSpellSubtext(id)
+    for _, info in ipairs(book) do if info.spellID == id then return info.subName end end
+end
+function GetBindingKey(command) if command == "TOGGLESPELLBOOK" then return "P", "ALT-=" end end
+taken = {}
+function SetOverrideBindingClick(_, _, key, name) taken[key] = name end
+-- Standard's own button for the spellbook (Bars.lua), as it comes.
+StandardSpellbookButton = CreateFrame("Button", "StandardSpellbookButton")
+StandardSpellbookButton:SetAttribute("type", "click")
+function GameTooltip:SetSpellBookItem(slot) self.slot = slot end
+local plain = CreateFrame
+function CreateFrame(kind, ...)
+    local f = plain(kind, ...)
+    if kind == "ScrollFrame" then
+        f.at = 0
+        function f:SetScrollChild(child) self.child = child end
+        function f:GetVerticalScroll() return self.at end
+        function f:SetVerticalScroll(v) self.at = v end
+        function f:GetVerticalScrollRange() return 100 end
+    end
+    return f
+end
+"""
+
+
+def trained(cls, pet=False, learnt='{ ["Battle Stance"] = 2457 }'):
+    lua, g = world(cls, pet=pet)
+    lua.execute(f'learnt = {learnt}')
+    login(g)
+    lua.execute(BOOK)
+    # Focus.lua's, which is not loaded here.
+    lua.execute("popups, litNext = {}, nil "
+                "function Standard.AddPopup(name) popups[#popups + 1] = name end "
+                "function Standard.Light(button) litNext = button end")
+    for name, text in trainer.items():
+        g.loadstring(text, name + ".lua")("StandardTrainer")
+    return lua, g
+
+
+lua, g = trained("WARRIOR")
+check("our spellbook button no longer presses the game's",
+      g.named["StandardSpellbookButton"].attributes["type"] is None)
+event(g, "PLAYER_ENTERING_WORLD")
+check("its keys too", dict(g.taken) == {"P": "StandardSpellbookButton", "ALT-=": "StandardSpellbookButton"})
+opener = g.named["StandardSpellbookButton"]
+opener.scripts.PostClick(opener)
+book = g.named["StandardSpellbook"]
+check("a tab for the class's menus, then one for each part of the book",
+      book.shown is True and list(book.titles.values()) == ["Class", "General", "Arms"] and book.numTabs == 3)
+
+
+def on_tab(n):
+    """The squares on a tab, in order."""
+    page = [f for f in g.frames.values() if f.name is None and f.top == 16][n - 1]
+    return [f for f in page.squares.values() if f.shown]
+
+
+check("the class's menus first, with their spells",
+      [f.item.title for f in on_tab(1)][:3] == ["Buffs", "Stances", "Battle"])
+arms = {f.item.title: f for f in on_tab(3)}
+check("only the highest rank of each, and nothing not yet learned",
+      [f.item.title for f in on_tab(3)] == ["Heroic Strike", "Toughness", "Rend"])
+lit = lambda square: [n for n in (13, 14) if not square.triggers[n].hidden]
+check("on no bar there is no mark, and no number", lit(arms["Rend"]) == [] and arms["Rend"].rank is None)
+lua.execute('bar[13] = { "spell", 284 } bar[37] = { "spell", 772 }')
+event(g, "ACTIONBAR_SLOT_CHANGED", 13)
+check("LT marks what is on the left trigger's bar, LT and RT what is on the one with both",
+      lit(arms["Heroic Strike"]) == [13] and lit(arms["Rend"]) == [13, 14])
+lua.execute("bar[13], bar[37] = nil, nil")
+event(g, "ACTIONBAR_SLOT_CHANGED", 13)
+check("a passive is greyed", arms["Toughness"].icon.grey is True and not arms["Rend"].icon.grey)
+arms["Toughness"].scripts.PostClick(arms["Toughness"])
+check("and has nothing to cast or put on a button",
+      arms["Toughness"].attributes["type"] is None and arms["Toughness"].standardX is None
+      and (g.named["StandardBindPrompt"] is None or not g.named["StandardBindPrompt"].shown))
+strike = arms["Heroic Strike"]
+strike.scripts.PostClick(strike)
+check("A or a click on a spell casts it",
+      strike.template == "SecureActionButtonTemplate"
+      and (strike.attributes["type"], strike.attributes["spell"]) == ("spell", "Heroic Strike")
+      and strike.standardWord() == "Cast" and strike.scripts.OnClick is None
+      and (g.named["StandardBindPrompt"] is None or not g.named["StandardBindPrompt"].shown))
+menus = {f.item.title: f for f in on_tab(1)}
+stances = menus["Stances"]
+check("a menu's square casts nothing: it says Open, and X puts the whole menu on a button",
+      stances.attributes["type"] is None and stances.standardWord() == "Open" and stances.standardX()[1] == "Bind"
+      and (menus["Battle"].attributes["type"], menus["Battle"].attributes["spell"]) == ("spell", 2457))
+stances.scripts.PostClick(stances, "LeftButton")
+pad = g.named["StandardSpellPad"]
+casting = sorted((s.attributes["type"], s.attributes["spell"]) for s in pad.squares.values() if s.shown)
+check("A on it opens its D-pad over the book, the squares casting",
+      pad.shown is True and book.shown is True and casting and all(kind == "spell" for kind, _ in casting)
+      and all(s.template == "SecureActionButtonTemplate" for s in pad.squares.values()))
+pad.Hide(pad)
+check("the right button casts nothing", strike.attributes["*type2"] == ""
+      and strike.clicks["RightButtonUp"] is True)
+strike.scripts.PostClick(strike, "RightButton")
+prompt = g.named["StandardBindPrompt"]
+check("a right click puts it in hand, to put on a button", prompt.shown is True and g.cursor[4] == 284)
+prompt.Hide(prompt)
+lua.execute("cursor, picked = nil, {}")
+chooser = strike.standardX()[0]  # what X presses (Focus.lua)
+chooser.scripts.OnClick(chooser)
+check("X on a spell puts it in hand to put on a button",
+      prompt.shown is True and g.cursor[1] == "spell" and g.cursor[4] == 284 and list(g.picked.values()) == [3])
+arms["Rend"].scripts.OnEnter(arms["Rend"])
+check("the tooltip is the book's own", g.GameTooltip.slot == 6)
+opener.scripts.PostClick(opener)
+check("closing the book puts the spell down", book.shown is False and prompt.shown is False and g.cursor is None)
+g.inCombat = True
+opener.scripts.PostClick(opener)
+check("it does not open in a fight", book.shown is False)
+g.inCombat = False
+
+# A new rank takes the old one's place on the bars.
+event(g, "SPELLS_CHANGED")
+lua.execute('bar = { [1] = { "spell", 284 }, [2] = { "spell", 78 }, [30] = { "spell", 284 }, [40] = { "spell", 772 } } '
+            'book[3].low = true book[#book + 1] = newSpell("Heroic Strike", 285, 3) lines[2].numSpellBookItems = 6')
+g.inCombat = True
+event(g, "SPELLS_CHANGED")
+check("not in a fight", g.bar[1][2] == 284)
+g.inCombat = False
+event(g, "PLAYER_REGEN_ENABLED")
+check("then every button with the rank that was highest has the new one",
+      (g.bar[1][2], g.bar[30][2], g.bar[40][2]) == (285, 285, 772) and g.cursor is None)
+check("a lower rank you put there stays", g.bar[2][2] == 78)
+g.Standard.UpgradeBars()
+check("until you ask for the newest everywhere", g.bar[2][2] == 285 and g.bar[40][2] == 772)
+g.Standard.SetAutoRanks(False)
+lua.execute('book[#book].low = true book[#book + 1] = newSpell("Heroic Strike", 1608, 4) lines[2].numSpellBookItems = 7')
+event(g, "SPELLS_CHANGED")
+check("with the setting off, the bars are left alone", g.bar[1][2] == 285)
+
+# A spell new to you comes up in the window that puts it on a button.
+prompt = g.named["StandardBindPrompt"]
+about = lambda: [s.value for c in g.frames.values() if g.rawequal(c.parent, prompt)
+                 for s in c.strings.values() if s.value and " does" in s.value]
+check("new ranks do not come up", prompt.shown is False)
+
+
+def learn(name, spell):
+    lua.execute(f'book[#book + 1] = newSpell("{name}", {spell}, 1) lines[2].numSpellBookItems = lines[2].numSpellBookItems + 1')
+    event(g, "SPELLS_CHANGED")
+
+
+lua.execute('ClassTrainerFrame = { shown = true, IsShown = function(self) return self.shown end }')
+learn("Hamstring", 1715)
+check("not while the trainer is open", prompt.shown is False)
+g.ClassTrainerFrame.shown = False
+event(g, "TRAINER_CLOSED")
+check("then it is in hand, to put on a button",
+      prompt.shown is True and g.cursor[1] == "spell" and g.cursor[2] == 1715)
+check("and the window says what it does", about() == ["what 1715 does"])
+learn("Overpower", 7384)
+prompt.Hide(prompt)
+check("the next one follows as that is closed", prompt.shown is True and g.cursor[2] == 7384)
+prompt.Hide(prompt)
+check("and then no more", prompt.shown is False and g.cursor is None)
+g.inCombat = True
+learn("Charge", 100)
+check("nothing comes up in a fight", prompt.shown is False)
+g.inCombat = False
+event(g, "PLAYER_REGEN_ENABLED")
+check("it waits for the end of it", prompt.shown is True and g.cursor[2] == 100)
+
+# The pet's menus open as a D-pad over the book, to use a square of one or put it on a button.
+lua, g = trained("HUNTER", pet=True, learnt='{ ["Mend Pet"] = 136, ["Feed Pet"] = 6991 }')
+opener = g.named["StandardSpellbookButton"]
+opener.scripts.PostClick(opener)
+book = g.named["StandardSpellbook"]
+page = [f for f in g.frames.values() if f.name is None and f.top == 16][0]
+menus = {f.item.title: f for f in page.squares.values() if f.shown}
+skills, orders = menus["Pet skills"], menus["Pet orders"]
+check("a pet menu's square opens here, not the big menu",
+      skills.attributes["type"] is None and skills.standardWord() == "Open"
+      and skills.standardX()[1] == "Bind" and list(g.popups.values()) == ["StandardSpellPad"])
+skills.scripts.PostClick(skills)
+pad = g.named["StandardSpellPad"]
+
+
+def on_pad():
+    return {i: s.item.title for i, s in pad.squares.items() if s.shown}
+
+
+def bind(square):
+    """What X does there (Focus.lua)."""
+    chooser_ = square.standardX()[0]
+    chooser_.scripts.OnClick(chooser_)
+
+
+check("its squares, as the menu has them, the glow starting on the top one",
+      pad.shown is True and book.shown is True and pad.title.text.value == "Pet skills"
+      and on_pad() == {1: "Sacrifice", 2: "Mend Pet", 4: "Stop", 6: "Go", 8: "Torment", 9: "Feed Pet"}
+      and pad.squares[2].standardStart is True and pad.squares[5].shown is False)
+check("A uses a square and X puts it on a button",
+      pad.squares[8].attributes["type"] == "macro"
+      and pad.squares[8].attributes["macrotext"] == "#showtooltip\n/cast Torment"
+      and pad.squares[8].standardWord() == "Cast" and pad.squares[8].standardX()[1] == "Bind")
+check("B closes the D-pad alone", g.taken["PAD2"] == g.taken["ESCAPE"] == "StandardSpellPadClose")
+bind(pad.squares[8])
+prompt = g.named["StandardBindPrompt"]
+check("a pet ability goes on a button as a macro that casts it",
+      prompt.shown is True and g.macros[g.cursor[2]].body == "#showtooltip\n/cast Torment"
+      and g.macros[g.cursor[2]].icon == "torment" and pad.shown is True)
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+bind(skills)
+check("X on the menu's own square puts the whole menu on one",
+      prompt.shown is True and g.macros[g.cursor[2]].body == "/click StandardPetButton")
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+check("two pages for a hunter, on small tabs down the right with each page's name",
+      pad.numTabs == 2 and pad.Tabs[1].shown is True and pad.Tabs[2].shown is True
+      and [t.label for t in pad.Tabs.values()] == ["Pet skills", "Pet care"]
+      and not pad.Tabs[1].selected.hidden and pad.Tabs[2].selected.hidden is True)
+check("its squares are the size with names, the corner ones smaller, and each is named",
+      (pad.squares[1].width, pad.squares[2].width) == (40, 48) and pad.width == 252
+      and pad.squares[2].name.value == "Mend Pet")
+pad.Tabs[2].scripts.OnClick(pad.Tabs[2])
+check("the second is pet care", pad.title.text.value == "Pet care" and on_pad()[2] == "Call Pet" and pad.selectedTab == 2)
+g.named["StandardSpellPadClose"].scripts.OnClick(g.named["StandardSpellPadClose"])
+check("closed, the book stays and the glow goes back to its square",
+      pad.shown is False and book.shown is True and g.rawequal(g.litNext, skills))
+orders.scripts.PostClick(orders)
+check("pet orders the same, on one page",
+      pad.shown is True and pad.title.text.value == "Pet orders" and len(on_pad()) == 8 and pad.Tabs[1].shown is False)
+pad.squares[6].scripts.PostClick(pad.squares[6], "RightButton")
+check("an order goes on a button with its own picture",
+      g.macros[g.cursor[2]].body == "/petattack" and g.macros[g.cursor[2]].icon == "Ability_GhoulFrenzy"
+      and g.macros[g.cursor[2]].name == "Pet attack")
+made = g.cursor[2]
+prompt.Hide(prompt)
+# Your own Attack on the left trigger's bar.
+lua.execute('CreateMacro("Attack", "INV_Sword_04", "/startattack") bar[13] = { "macro", #macros }')
+pad.Hide(pad)
+orders.scripts.PostClick(orders)
+check("your own Attack does not mark the pet's", pad.squares[6].triggers[13].hidden is True)
+lua.execute(f'bar[13] = {{ "macro", {made} }}')
+pad.Hide(pad)
+orders.scripts.PostClick(orders)
+check("its own does", pad.squares[6].triggers[13].hidden is False)
+lua.execute("bar[13] = nil")
+prompt.Hide(prompt)
+lua.execute("cursor = nil")
+orders.scripts.PostClick(orders)
+check("the menu's square again closes it", pad.shown is False)
+skills.scripts.PostClick(skills)
+opener.scripts.PostClick(opener)
+check("and closing the book takes it too", pad.shown is False and book.shown is False)
+
+# Tracking is on the Class tab of any class that can track.
+lua, g = trained("PALADIN", learnt='{}')
+lua.execute('local names, of = { [2383] = "Find Herbs", [5502] = "Sense Undead" }, C_Spell.GetSpellName '
+            'function C_Spell.GetSpellName(id) return names[id] or of(id) end')
+
+
+def class_page():
+    opener = g.named["StandardSpellbookButton"]
+    opener.scripts.PostClick(opener)
+    page = [f for f in g.frames.values() if f.name is None and f.top == 16]
+    found = [f.item.title for f in page[0].squares.values() if f.shown] if page else []
+    opener.scripts.PostClick(opener)
+    return found
+
+
+check("with nothing to track with there is no row for it", "Tracking" not in class_page())
+lua.execute('learnt["Find Herbs"], learnt["Sense Undead"] = 2383, 5502')
+shown = class_page()
+check("a paladin who picks herbs has both beside Tracking",
+      shown[shown.index("Tracking"):][:3] == ["Tracking", "Sense Undead", "Herbs"])
 
 print()
 if failures:

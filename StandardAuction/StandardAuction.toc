@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Standard Auction
 ## Notes: Three tabs on the auction window: Upgrades (your gear, and what on sale beats it), Professions (your recipes, and buying what they take) and Bags (what yours would sell for).
-## Version: 0.1
+## Version: 0.2
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 ## Category: Auction House
 ## Dependencies: Standard

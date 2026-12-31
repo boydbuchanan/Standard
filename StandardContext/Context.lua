@@ -264,8 +264,7 @@ local function standing()
     return changed
 end
 
--- This region's quests in the order they are shown. What was made of every quest is kept with the saved
--- settings (written out on /reload), so that a wrong list can be traced to what the game said.
+-- This region's quests in the order they are shown.
 local function nearby()
     local on, spots, away, home, over = maps(), {}, {}, {}, {} -- home: has a spot in the zone
     local zone, inside = GetRealZoneText(), IsInInstance()
@@ -287,7 +286,7 @@ local function nearby()
         end
     end
     local dungeon = inside and named((GetInstanceInfo()))
-    local out, seen = {}, {}
+    local out = {}
     for _, quest in ipairs(logQuests()) do
         local known = measured(quest.id)
         local done = C_QuestLog.IsComplete(quest.id) and true or false
@@ -322,9 +321,6 @@ local function nearby()
             quest.done = done
             out[#out + 1] = quest
         end
-        seen[#seen + 1] = { id = quest.id, title = quest.title, heading = quest.heading,
-            yards = quest.yards and math.floor(quest.yards) or false, pointsAway = away[quest.id] or false,
-            edge = edge and math.floor(edge) or false, here = quest.here ~= nil, over = quest.over or false }
     end
     local closest = {} -- neighbor -> yards to its closest quest: in that order they follow this zone
     for _, quest in ipairs(out) do
@@ -369,8 +365,6 @@ local function nearby()
             places[quest.id] = i
         end
     end
-    StandardContextDB = StandardContextDB or {}
-    StandardContextDB.seen = { zone = zone, maps = on, quests = seen, areas = probe ~= false }
     return out
 end
 

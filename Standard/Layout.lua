@@ -1,17 +1,17 @@
--- Standard: the screen layouts everyone gets: Action Pads, Action Bars, and Action Bars in Active.
+-- Standard: the screen layouts everyone gets: Action Pads, Action Bars, Flat, and Flat in Active.
 -- Arranged by hand in Edit Mode, then tidied: things a hair off centre or level are put there, the
 -- class bars share one spot, and you (at the top, buffs under you) and your target are level and the
--- same size in all three. Only the saved Edit Mode layouts are written; the game does all the moving.
+-- same size in all of them. Only the saved Edit Mode layouts are written; the game does all the moving.
 
 local Standard = _G.Standard
 
 -- What each is called in Edit Mode. Each has its own, so what you move in one stays put.
-local NAMES = { bars = "Standard", active = "Standard Active", pads = "Standard Pads" }
+local NAMES = { bars = "Standard Bars", flat = "Standard", active = "Standard Active", pads = "Standard Pads" }
 local VERSION = 8 -- raise this when a layout changes, and it is written again
 
 -- system, index (nil where there is only one), point, the point it hangs from, x, y
 -- to: what it hangs from (the screen if nothing). default: left where the game puts it. set: settings.
-local COMMON = { -- the same in all three, unless one says otherwise below
+local COMMON = { -- the same in all of them, unless one says otherwise below
     { 0, 5, "RIGHT", "RIGHT", -5, -77, default = true, set = { [0] = 1, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 6, "TOP", "CENTER", 0, 0, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
     { 0, 7, "TOP", "CENTER", 0, -50, default = true, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
@@ -61,10 +61,12 @@ local COMMON = { -- the same in all three, unless one says otherwise below
     { 28, nil, "CENTER", "CENTER", 0, 0, default = true, set = { [0] = 5 } },
 }
 local XP = "MainStatusTrackingBarContainer"
+local ASIDE = 240 -- Action Bars: how far bars 1 and 2 are left of the middle, and 4 and 3 right of it
+Standard.BARS_ASIDE = ASIDE -- Clusters.lua puts the held one between them
 local KINDS = {
     -- The rows as arranged by hand: the XP bar in the middle, bars 2 and 3 on its two ends and bars
     -- 1 and 4 hanging under them.
-    bars = {
+    flat = {
         { 0, 1, "TOPLEFT", "BOTTOMLEFT", 0, -4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 0, [9] = 1 } },
         { 0, 2, "BOTTOMLEFT", "TOPLEFT", 0, 4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
         { 0, 3, "BOTTOMRIGHT", "TOPRIGHT", 0, 4, to = XP, set = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } },
@@ -101,7 +103,22 @@ local KINDS = {
         { 14, nil, "RIGHT", "RIGHT", -628.4, -551, set = { [0] = 0, [1] = 0, [2] = 2 } },
     },
 }
--- Action Bars in Active, where it differs: one row, drawn on bar 1, over the XP bar at the very
+-- Action Bars, where they differ from the Pads. Each bar is the middle of its two lines of buttons
+-- (Clusters.lua). Bars 1 and 4 are at the bottom, the class bars over them, then bars 2 and 3.
+local TWO_LINES = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 }
+KINDS.bars = {
+    { 0, 1, "BOTTOM", "BOTTOM", -ASIDE, 30, set = { [0] = 0, [1] = 2, [2] = 12, [3] = 5, [4] = 2, [6] = 0, [8] = 1, [9] = 1 } },
+    { 0, 2, "BOTTOM", "BOTTOM", -ASIDE, 180, set = TWO_LINES },
+    { 0, 3, "BOTTOM", "BOTTOM", ASIDE, 180, set = TWO_LINES },
+    { 0, 4, "BOTTOM", "BOTTOM", ASIDE, 30, set = TWO_LINES },
+    { 0, 11, "BOTTOM", "BOTTOM", 0, 128, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+    { 0, 12, "BOTTOM", "BOTTOM", 0, 128, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2, [9] = 0 } },
+    { 0, 13, "BOTTOM", "BOTTOM", 0, 128, set = { [0] = 0, [1] = 1, [3] = 5, [4] = 2 } },
+    { 25, nil, "BOTTOM", "BOTTOM", 0, 128 },
+    { 3, 8, "BOTTOM", "BOTTOM", -262, 128, set = { [16] = 0 } }, -- the pet frame, left of its bar
+    { 8, nil, "BOTTOMLEFT", "BOTTOMLEFT", 32, 290, set = { [0] = 5, [1] = 0, [2] = 2, [3] = 0 } }, -- chat
+}
+-- Flat in Active, where it differs: one row, drawn on bar 1, over the XP bar at the very
 -- bottom. The other bars are up the middle, out of the way, where Edit Mode can still get at them.
 local BAR = { [0] = 0, [1] = 1, [2] = 12, [3] = 5, [4] = 2, [5] = 0, [9] = 1 } -- one row
 local SWING = { [0] = 5, [1] = 50, [2] = 1, [3] = 0, [4] = 0, [5] = 1, [6] = 1 }
@@ -137,8 +154,9 @@ local function merge(...)
     return rows
 end
 local LAYOUTS = {
-    bars = merge(COMMON, KINDS.bars),
-    active = merge(COMMON, KINDS.bars, ACTIVE),
+    bars = merge(COMMON, KINDS.pads, KINDS.bars),
+    flat = merge(COMMON, KINDS.flat),
+    active = merge(COMMON, KINDS.flat, ACTIVE),
     pads = merge(COMMON, KINDS.pads),
 }
 Standard.LAYOUTS, Standard.LAYOUT_NAMES, Standard.LAYOUT_VERSION = LAYOUTS, NAMES, VERSION
@@ -173,7 +191,7 @@ local function write(layout, rows)
     end
 end
 
--- Puts this character on the layout for "pads", "bars" or "active": the saved one of that name, made if there
+-- Puts this character on the layout for "pads", "bars", "flat" or "active": the saved one of that name, made if there
 -- is none. It is written the first time (for each VERSION) and after that only chosen, so what you move
 -- stays. A layout of your own under another name is left alone. reset: asked for by name, so ours is
 -- chosen whatever is in use, and written again. True if it is in use.

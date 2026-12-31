@@ -30,7 +30,7 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 ### Action bars
 
 - Four bars of the same buttons: nothing held, left trigger (Shift), right trigger (Alt), or both.
-- Shown as rows of square buttons, or drawn like a controller.
+- Three looks. **Bars**: 1-8 in a row, with the shoulders over the ends and Select and Start over the middle, where you find them on a controller. **Pads**: drawn as a controller. **Flat**: rows of twelve. Select and Start are round in all three.
 - Show all four bars, or only the one in use.
 - One size setting for the whole interface, 80% to 150%.
 
@@ -39,18 +39,30 @@ Standard gives a controller and a keyboard with mouse the same layout, so you ca
 - Start opens a grid of the game's menus, drawn as a D-pad: push a direction, or two for a corner. Triggers with Start and Select open the common ones directly.
 - One menu for food, drink, potions, bandages and buffs, with the best of each picked for you.
 - Class and pet menus on the trigger and shoulder buttons.
+- The menus are D-pads in two sizes. The Game Menu's, consumables', tracking's and the spellbook's have a name under each square and a bar of what the buttons do; the rest are smaller, icons only.
+- Standard's window shows its D-pad menus with a D-pad on them. Tracking has each kind beside it to put on a button by itself; for target icons and emotes, press X (or right click) and pick one from the menu.
 - The D-pad moves through the game's windows: A presses, B closes, and the shoulders change tabs. With two windows open, a trigger and a shoulder go from one to the other.
-- A bar under every menu and window shows what the buttons do.
+- A bar under every window and named menu shows what the buttons do.
+- The right stick scrolls long lists and text.
 - Tips and tutorials close with B.
 - At a vendor the highlight starts on selling your junk. At a trainer, picking a skill goes on to Train, and X trains the chosen skill.
-- Press Y on a spell, macro or usable item to put it on a button.
-- Move actions around your bars with the controller: press a button to pick up what is on it, then press where it goes. What was there comes into your hand.
+- Press Y on anything you could drag to the action bar (a spell, a profession, a macro, an item, what you are wearing) to put it on a button.
+- Edit actions on your bars with the controller: press a button to pick up what is on it, then press where it goes. What was there comes into your hand. The window says what each action does.
 - Emotes, with Sit straight down: LT + RT + D-pad down, then down again.
 - Tracking for every class: whatever your class, race and professions can find.
-- Social, loot method and target icons are on the second tab of the menu grid.
-- Warlock grimoires you still need are marked at the vendor.
+- Party (loot method, leaving the group) is on the second tab of the menu grid.
+- In a menu, A uses the middle square and B closes.
 - Put any of Standard's actions on a button without dragging: pick it, then press the button.
 - Free bag spaces are counted on the Bags button.
+
+### Standard Trainer
+
+Included. To keep the game's spellbook, turn Standard Trainer off in the game's AddOns list.
+
+- A spellbook that opens in place of the game's. The first tab is your class's menus (seals, buffs, auras, stings, traps and so on), each with its spells beside it, and tracking for whoever has any; then every spell, a tab for each part of the book and one for your pet's. A or a click casts; X, a right click or dragging puts it on a button. A square that is already on a trigger's bar shows LT, RT or both. A menu there (A or a click) opens as a D-pad over the book, its squares working the same way; B closes the D-pad alone, and LB and RB turn a second page, which has a small tab on its right. X on the menu's own square puts the whole menu on a button. "Edit actions" moves what is already on your bars. It does not open in a fight; the game's own spellbook is still in its talents window.
+- A spell you learn comes up ready to put on a button, after any fight and once you leave the trainer. B leaves it off.
+- When you learn a new rank it takes the old one's place on your bars. A lower rank you put on a button yourself stays. The setting is at the foot of the spellbook, beside a button that brings everything on your bars to the highest rank.
+- Warlock grimoires you still need are marked at the vendor.
 
 ### Standard Bags
 
@@ -72,16 +84,18 @@ Included. To keep the game's own quest list, turn Standard Context off in the ga
 - In a dungeon it lists that dungeon's quests. The game does not say where you are in there, so they are not sorted by distance.
 - The full list is on the map. Your tracked quests are left as they are. Whatever else the game's list shows, such as a tracked recipe, is hidden with it.
 - Enemies a quest needs are marked on their nameplates, with your count (3/8) beside the mark.
-- Every enemy's nameplate tells how far off it is, on the other side from the quest mark: a melee picture within 5 yards, then the yards (10, 15, 20 ... 40+) with a picture of your class's attack that reaches that far. The number is the farthest it can be: 30 is more than 25 and no more than 30. White is close in, yellow ranged, orange the farthest, and a red number means nothing is sure to reach. Charging, throwing and shooting show only past 10 yards, as they cannot be done from closer than 8. The pictures are the game's own, and it goes by class alone, not by what your character has learned. To show a different picture for an attack, open the Context tab of Standard's window, press the attack, then the picture:
+- Every enemy's nameplate tells how far off it is, on the other side from the quest mark: the yards (5, 10, 15 ... 45, and 45+ past that) with a picture of your class's attack that reaches that far, or the picture alone in melee. The number is the farthest it can be: 30 is more than 25 and no more than 30. White is close in, yellow ranged, orange the farthest, and a red number means nothing is sure to reach. Charging, throwing and shooting show only past 10 yards, as they cannot be done from closer than 8. The pictures are the game's own, and it goes by class alone, not by what your character has learned. To show a different picture at any range, or none, open the Context tab of Standard's window, press the range, then the picture.
 
-| Class | Past melee, up to (yards) |
-| --- | --- |
-| Warrior | charge 25, throw 30 |
-| Rogue | throw 30 |
-| Paladin | judgement 10 |
-| Hunter | shoot 35, snipe 45 |
-| Mage | instant 20, bolt or wand 30, nuke 35 |
-| Shaman, warlock, priest, druid | instant 20, bolt or wand 30 |
+What each range shows:
+
+| Class | 5 | 10 | 15 | 20 | 25 | 30 | 35 | 40 | 45 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Warrior | melee | | charge | charge | charge | throw | | | |
+| Rogue | melee | | throw | throw | throw | throw | | | |
+| Paladin | melee | judgement | | | | | | | |
+| Hunter | melee | | shoot | shoot | shoot | shoot | shoot | snipe | snipe |
+| Mage | melee | instant | instant | instant | bolt, wand | bolt, wand | nuke | | |
+| Shaman, warlock, priest, druid | melee | instant | instant | instant | bolt, wand | bolt, wand | | | |
 
 ### Standard Auction
 
@@ -96,7 +110,7 @@ Included. To keep the auction window as the game has it, turn Standard Auction o
 ### Windows
 
 1. Download [Standard.zip](https://github.com/boydbuchanan/Standard/releases/latest/download/Standard.zip) from the [latest release](https://github.com/boydbuchanan/Standard/releases/latest).
-2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have `Standard`, `StandardAuction`, `StandardBags` and `StandardContext` folders there.
+2. Extract it into `World of Warcraft\_forever_\Interface\AddOns`. You should have `Standard`, `StandardAuction`, `StandardBags`, `StandardContext` and `StandardTrainer` folders there.
 3. Restart the game.
 
 ### Steam Machine, Steam Deck and Linux

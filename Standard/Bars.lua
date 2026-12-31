@@ -1,6 +1,7 @@
 -- Standard: the action bars, the same for keyboard and controller.
 --   * Sets itself up: key bindings, controller bindings, game settings and the screen layout.
---   * Each bar is drawn as a controller or as a row (Clusters.lua); the screen layouts are in Layout.lua.
+--   * Each bar is drawn as a controller, in two lines or flat (Clusters.lua); the screen layouts are in
+--     Layout.lua.
 --   * The game's menu bar and bag bar are put away: Start opens the menus and Select the bags. The
 --     Bags button shows the room left in them, in place of the game's own window key.
 --   * Our own short key labels, mouse and controller pictures, and a tag saying which keys a bar needs.
@@ -62,7 +63,6 @@ local INSPECT_CLICK = click("StandardInspectButton")
 -- is the game's own. A click cannot press that button when it is running a macro, so the macro here
 -- does the lone case itself.
 local FRIEND = "CLICK StandardFriendButton:LeftButton"
-local OLD_FRIEND = "TARGETNEARESTFRIEND" -- what an earlier version bound there
 local FRIEND_CLICK = "/targetfriend [nogroup]\n/click [group] StandardFriendButton LeftButton"
 Standard.FRIEND, Standard.FRIEND_CLICK = FRIEND, FRIEND_CLICK
 local GROUP_UNITS = { "player", "party1", "party2", "party3", "party4" } -- in a raid, your own group
@@ -109,13 +109,21 @@ local MEDIA = "Interface\\AddOns\\Standard\\Media\\mouse-"
 -- Raise this when the preset keys change, and they are set again at the next login.
 local PRESET = 8
 local PING = "TOGGLEPINGLISTENER"                  -- the game's ping, on the right stick's click
-local OLD_FOOD = "CLICK StandardFoodButton:LeftButton" -- what an earlier version put there
 
 -- Key 5 on a live enemy: shoot if there is something to shoot with, otherwise melee. "!" stops a
 -- second press from switching the wand off. A hunter has no "Shoot" spell, so /startattack is what
 -- runs and the game chooses bow or melee.
 local ATTACK_MACRO = "/cast [worn:Wands] !Shoot; [worn:Bows] Shoot Bow; [worn:Crossbows] Shoot Crossbow; "
     .. "[worn:Guns] Shoot Gun; [worn:Thrown] Throw\n/startattack [noworn:Wands]"
+
+-- The spellbook: a button of ours that the bars, menus and macros click. As it comes it presses the
+-- game's; StandardTrainer gives it a window of its own instead.
+local SPELLBOOK_CLICK = click("StandardSpellbookButton")
+local spellbook = CreateFrame("Button", "StandardSpellbookButton", UIParent, "SecureActionButtonTemplate")
+spellbook:SetAttribute("type", "click")
+spellbook:SetAttribute("clickbutton", SpellbookMicroButton)
+spellbook:SetAttribute("useOnKeyDown", false)
+spellbook:RegisterForClicks("AnyUp")
 
 -- Buttons that always do the same thing, per bar: the controller's four actions on the main bar
 -- (X, Y, B, A), the two targets on the shoulders, and what Select and Start do on their own and with
@@ -147,7 +155,7 @@ local FIXED = {
     {
         [11] = action("TOGGLEPROFESSIONBOOK", "Professions", click("ProfessionMicroButton"),
             "INV_SideTab_Professions_c60"),
-        [12] = action("TOGGLESPELLBOOK", "Spellbook", click("SpellbookMicroButton"), "INV_Misc_Book_09"),
+        [12] = action("TOGGLESPELLBOOK", "Spellbook", SPELLBOOK_CLICK, "INV_Misc_Book_09"),
     },
     {
         [11] = action("TOGGLETALENTS", "Talents", click("TalentMicroButton"), "Ability_Marksmanship"),
@@ -160,26 +168,28 @@ FIXED[1][11].counts = true -- it carries a number (see updateCount), which is al
 -- The buttons of ours that are not menus, for the Standard window (see Actions.lua).
 -- art: the picture the game's own controller display uses for that action. A macro cannot carry it
 -- (only a file from the icon folder), so the window and our bars draw it over the macro's icon.
-local function draggable(title, body, icon, where, art)
+local function draggable(title, body, icon, where, about, art)
     return { id = "play-" .. title, title = title, macro = title, body = body, icon = icon, where = where,
-        art = art }
+        about = about, art = art } -- about: what it does, for the window that puts it on a button
 end
 Standard.playButtons = {
-    draggable("Attack", ATTACK_MACRO, "INV_Sword_04", "5 / X"),
+    draggable("Attack", ATTACK_MACRO, "INV_Sword_04", "5 / X",
+        "Attacks your target, shooting if you have a ranged weapon."),
     draggable("Interact", INTERACT_CLICK, "INV_Misc_Gear_02", "5 / X and 6 / Y",
-        { texture = "Interface\\Cursor\\Interact", grey = true }),
-    draggable("Inspect", INSPECT_CLICK, "INV_Misc_Spyglass_03", "6 / Y",
+        "Talks to, loots or uses what is in front of you.", { texture = "Interface\\Cursor\\Interact", grey = true }),
+    draggable("Inspect", INSPECT_CLICK, "INV_Misc_Spyglass_03", "6 / Y", "Opens your target's menu.",
         { atlas = "crosshair_inspect_32", grey = true }),
-    draggable("Cancel", press(BACK_BUTTON), "Spell_ChargeNegative", "7 / B", { atlas = "128-redbutton-exit" }),
-    draggable("Jump", press(GAME_BAR .. "8"), "Ability_Rogue_Sprint", "8 / A",
+    draggable("Cancel", press(BACK_BUTTON), "Spell_ChargeNegative", "7 / B",
+        "Closes what is open, stops a cast or drops your target.", { atlas = "128-redbutton-exit" }),
+    draggable("Jump", press(GAME_BAR .. "8"), "Ability_Rogue_Sprint", "8 / A", "Jumps.",
         { atlas = "gamepad-ability-icon-jump" }),
     draggable("Target friend", FRIEND_CLICK, "Spell_Holy_Heal", "9 / LB",
-        { atlas = "gamepad-targeting-friendly" }),
+        "Targets a friend. In a group: you and your party in turn.", { atlas = "gamepad-targeting-friendly" }),
     draggable("Target enemy", "/targetenemy", "Ability_Hunter_SniperShot", "0 / RB",
-        { atlas = "gamepad-targeting-hostile" }),
+        "Targets the next enemy.", { atlas = "gamepad-targeting-hostile" }),
     -- With a tank or friend targeted: takes their target and, with Attack on Assist on, starts on it.
-    draggable("Assist", "/assist", "Ability_Warrior_Challange"),
-    draggable("Follow", "/follow", 237554),
+    draggable("Assist", "/assist", "Ability_Warrior_Challange", nil, "Takes your target's target."),
+    draggable("Follow", "/follow", 237554, nil, "Follows your target."),
 }
 -- A picture known by its number rather than its name.
 for _, item in ipairs(Standard.playButtons) do
@@ -228,7 +238,6 @@ local backdrops = {}    -- backdrops[layer] = the dark behind that pad while hel
 local mouseWas = {}     -- what the game's frames had before we made them unclickable
 local hidden = {}       -- the game bars we are currently hiding
 local lastController    -- controller mode as of the last apply()
-local placing = false   -- something is being put on a slot with the controller: show every bar
 local gameMenuHome      -- where the game's own Game Menu button was before we moved it
 local gameMenuSlot      -- and where we put it
 local windowCommands    -- the key binding behind each of our menu macros, by its name
@@ -413,13 +422,13 @@ local function editing()
 end
 
 local function viewShown()
-    return (placing or editing()) and "all" or Standard.GetView()
+    return editing() and "all" or Standard.GetView()
 end
 
--- Action Bars in Active has a screen layout of its own: one row, over the XP bar.
+-- Flat in Active has a screen layout of its own: one row, over the XP bar.
 local function layoutKey()
     local kind = Standard.GetKind()
-    return kind == "bars" and Standard.GetView() == "active" and "active" or kind
+    return kind == "flat" and Standard.GetView() == "active" and "active" or kind
 end
 
 -- On the Bags button: the room left in your bags, and nothing else, so that it can be read.
@@ -455,7 +464,7 @@ local function updateOverlay()
             if outline then
                 outline:SetShown(layer == active and visible or false)
                 -- With all four rows up, which is held. A held pad is shown by its size and backdrop.
-                outline.glow:SetShown(kind == "bars" and view == "all")
+                outline.glow:SetShown(kind ~= "pads" and view == "all")
                 outline.icon:SetAtlas(icons[1]:format(icons[2][n]))
             end
             if label then
@@ -518,11 +527,9 @@ local function makeOutline(button, n)
     outline.glow = Standard.Glow(outline)
     if n <= 4 then
         outline.icon = Standard.DPadPicture(outline, 22)
-        outline.icon:SetPoint("TOPLEFT", -4, 4)
     else
         outline.icon = outline:CreateTexture(nil, "OVERLAY")
         outline.icon:SetSize(18, 18)
-        outline.icon:SetPoint("TOPLEFT", 1, -1)
     end
     outline:Hide()
     return outline
@@ -530,11 +537,46 @@ end
 
 -- Larger on a row than on a pad, where the pad's own shape already says which button is which.
 local function sizeBadge(icon, n, kind)
-    local row = kind == "bars"
+    local row = kind ~= "pads"
     local size = (n <= 4 and (row and 28 or 22)) or (row and 20 or 18)
     icon:SetSize(size, size)
     if icon.back then
         icon.back:SetSize(size * 0.75, size * 0.75) -- the dark disc under a D-pad picture
+    end
+end
+
+-- Where the controller's picture sits on a button, and the mouse's. Round the shoulders, and between
+-- Select and Start on Action Bars, there is room: theirs go outside, leaving the button's own picture
+-- clear. On a pad Select and Start are side by side, so theirs go underneath, toward each other. A flat
+-- row has no room anywhere.
+local function placeBadges(outline, label, n, kind)
+    local icon, apart = outline.icon, kind ~= "flat"
+    icon:ClearAllPoints()
+    if apart and (n == 9 or n == 10) then
+        icon:SetPoint("BOTTOM", outline, "TOP", 0, 1)
+    elseif kind == "bars" and n == 11 then
+        icon:SetPoint("LEFT", outline, "RIGHT", 2, 0)
+    elseif kind == "bars" and n == 12 then
+        icon:SetPoint("RIGHT", outline, "LEFT", -2, 0)
+    elseif kind == "pads" and n == 11 then
+        icon:SetPoint("TOPRIGHT", outline, "BOTTOMRIGHT", 0, -1)
+    elseif kind == "pads" and n == 12 then
+        icon:SetPoint("TOPLEFT", outline, "BOTTOMLEFT", 0, -1)
+    elseif n <= 4 then
+        icon:SetPoint("TOPLEFT", outline, "TOPLEFT", -4, 4)
+    else
+        icon:SetPoint("TOPLEFT", outline, "TOPLEFT", 1, -1)
+    end
+    if not label then
+        return
+    end
+    label.mouse:ClearAllPoints()
+    if apart and n == 9 then
+        label.mouse:SetPoint("RIGHT", label, "LEFT", -1, 0)
+    elseif apart and n == 10 then
+        label.mouse:SetPoint("LEFT", label, "RIGHT", 1, 0)
+    else
+        label.mouse:SetPoint("TOPRIGHT", label, "TOPRIGHT", -12, -1)
     end
 end
 
@@ -568,7 +610,7 @@ local function makeCover(button, fixed, n)
     else
         icon:SetTexture(fixed.icon)
     end
-    Standard.Clusters.Frame(cover, n, "OVERLAY", back, icon)
+    Standard.Clusters.Frame(cover, n, "OVERLAY", icon, back)
     cover:Hide()
     return cover
 end
@@ -604,7 +646,6 @@ local function makeLabel(button, n)
     label.text:SetText(KEYS[n])
     label.mouse = label:CreateTexture(nil, "OVERLAY")
     label.mouse:SetSize(19, 19)
-    label.mouse:SetPoint("TOPRIGHT", -12, -1)
     label.mouse:Hide()
     label.window = label:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
     label.window:SetPoint("BOTTOM", 0, 3)
@@ -613,12 +654,13 @@ local function makeLabel(button, n)
     return label
 end
 
--- The trigger pictures and the key's name. anchors: the bar's first button, Select and last button.
+-- The trigger pictures and the key's name. anchors: the bar's first button, its eighth, Select and
+-- its last.
 local function makeTag(info, anchors)
     local tag = CreateFrame("Frame", nil, UIParent)
     tag:SetFrameStrata("MEDIUM")
     tag:SetFrameLevel(605)
-    tag.first, tag.select, tag.last = unpack(anchors)
+    tag.first, tag.eighth, tag.select, tag.last = unpack(anchors)
     tag.word = tag:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     tag.word:SetText(info.tag)
     tag.icons = {}
@@ -629,7 +671,8 @@ local function makeTag(info, anchors)
     return tag
 end
 
--- Under a pad, by its Select button. On a row, at its outer end, the word on top.
+-- Under a pad, below the pictures of its Select and Start. On a row, at its outer end, the word on top: the end of an Action
+-- Bar is its eighth button, of a flat one its twelfth.
 local function placeTag(tag, info, kind)
     local count, pads = #info.triggers, kind == "pads"
     local size = (pads and 20) or (count == 1 and 24) or 15
@@ -637,7 +680,7 @@ local function placeTag(tag, info, kind)
     tag.word:ClearAllPoints()
     if pads then
         tag:SetSize(100, 20)
-        tag:SetPoint("TOP", tag.select, "BOTTOMRIGHT", 1, 0)
+        tag:SetPoint("TOP", tag.select, "BOTTOMRIGHT", 1, -19)
         tag.word:SetPoint("CENTER", count * size / 2, 0)
     else
         tag:SetSize(26, 44)
@@ -645,7 +688,7 @@ local function placeTag(tag, info, kind)
             tag:SetPoint("RIGHT", tag.first, "LEFT", -2, 0)
             tag.word:SetPoint("TOPRIGHT", 0, 0)
         else
-            tag:SetPoint("LEFT", tag.last, "RIGHT", 2, 0)
+            tag:SetPoint("LEFT", kind == "bars" and tag.eighth or tag.last, "RIGHT", 2, 0)
             tag.word:SetPoint("TOPLEFT", 0, 0) -- a long word grows away from the bar
         end
     end
@@ -845,6 +888,21 @@ local function followTarget()
     end
 end
 
+-- Picking up a spell makes the game raise that bar over everything, so that it can be dropped on. What
+-- we draw on its buttons goes up and down with it, or the fixed actions would vanish meanwhile.
+local function raiseWith(bar, layer)
+    if bar and bar.UpdateFrameStrata then
+        hooksecurefunc(bar, "UpdateFrameStrata", function(self)
+            local strata = self:GetFrameStrata()
+            for _, ours in ipairs({ covers[layer], labels[layer], outlines[layer] }) do
+                for _, frame in pairs(ours) do
+                    frame:SetFrameStrata(strata)
+                end
+            end
+        end)
+    end
+end
+
 local function build()
     for layer, info in ipairs(LAYERS) do
         outlines[layer], labels[layer], covers[layer], clicks[layer] = {}, {}, {}, {}
@@ -865,9 +923,10 @@ local function build()
                 end
             end
         end
+        raiseWith(_G[info.bar], layer)
         if info.triggers then
-            tags[layer] = makeTag(info, { _G[info.button .. 1], _G[info.button .. (BAR_SIZE - 1)],
-                _G[info.button .. BAR_SIZE] })
+            tags[layer] = makeTag(info, { _G[info.button .. 1], _G[info.button .. 8],
+                _G[info.button .. (BAR_SIZE - 1)], _G[info.button .. BAR_SIZE] })
         end
     end
     -- Inspect: opens the target's menu. Only a secure button may do that without tainting the menu.
@@ -883,6 +942,12 @@ local function build()
     own:SetAttribute("unit", "player")
     own:SetAttribute("useOnKeyDown", false)
     own:RegisterForClicks("AnyUp")
+    -- Never seen, but the game places a button's menu by where the button is, so it has to be somewhere.
+    for _, button in ipairs({ inspect, own }) do
+        button:SetSize(1, 1)
+        button:SetPoint("CENTER", UIParent, "CENTER")
+        button:EnableMouse(false)
+    end
 
     buildFriend()
     buildSwitches()
@@ -921,6 +986,7 @@ local function apply()
     for layer in ipairs(LAYERS) do
         for n, outline in pairs(outlines[layer]) do
             sizeBadge(outline.icon, n, kind)
+            placeBadges(outline, labels[layer][n], n, kind)
         end
     end
     for layer, tag in pairs(tags) do
@@ -934,12 +1000,7 @@ end
 
 Standard.RefreshBars = updateOverlay
 
--- For Focus.lua: placing with the controller ---------------------------------
-
-function Standard.SetPlacing(on)
-    placing = on
-    apply()
-end
+-- For Actions.lua: putting an action on a button ---------------------------------
 
 -- The bar button a press is for, to put an action on (Actions.lua). layer: 1 nothing held, 2 the
 -- left trigger, 3 the right, 4 both. key: what was pressed, a controller button or a keyboard key.
@@ -968,6 +1029,20 @@ local BUTTON_NAMES = { "D-pad left", "D-pad up", "D-pad right", "D-pad down", "X
     "LB", "RB", "Select", "Start" }
 function Standard.BindName(layer, n)
     return HELD_NAMES[layer] .. BUTTON_NAMES[n]
+end
+
+-- The trigger pictures (numbers for PadIcon) of the first bar with a slot that has(slot) accepts: none
+-- for the bar with nothing held, and none if it is on no bar.
+function Standard.TriggersFor(has)
+    for _, info in ipairs(LAYERS) do
+        for n = 1, BAR_SIZE do
+            local button = _G[info.button .. n]
+            if button and button.action and has(button.action) then
+                return info.triggers or {}
+            end
+        end
+    end
+    return {}
 end
 
 -- The buttons that take an action: the four bars', less those we have put a fixed action over.
@@ -1230,29 +1305,13 @@ local function setup()
         updateMouseIcons()
         updateWindowKeys()
     end
-    if not (db.keysOff and db.keysOff[owner]) then
-        local moved = false
-        for _, key in ipairs({ KEYS[9], MOUSE[9], PAD[9] }) do
-            if GetBindingAction(key) == OLD_FRIEND then
-                SetBinding(key, FRIEND)
-                moved = true
-            end
-        end
-        if moved then
-            SaveBindings(GetCurrentBindingSet())
-        end
-    end
-    if GetBindingAction("PADRSTICK") == OLD_FOOD then
-        SetBinding("PADRSTICK", PING)
-        SaveBindings(GetCurrentBindingSet())
-    end
     -- Once per character for each version of the layout. Never before the game has read your layouts:
     -- saving writes all of them, so saving too early would lose yours.
-    -- Also when another of our layouts is wanted: Pads, Bars or Bars in Active.
+    -- Also when another of our layouts is wanted: Pads, Bars, Flat or Flat in Active.
     local who, kind = UnitName("player"), layoutKey()
     db.arranged = db.arranged or {}
     local editor = EditModeManagerFrame
-    local wanted = Standard.LAYOUT_VERSION .. " " .. kind
+    local wanted = Standard.LAYOUT_VERSION .. " " .. Standard.LAYOUT_NAMES[kind]
     if db.arranged[who] ~= wanted and editor and editor.layoutInfo and not editor:IsShown() then
         db.arranged[who] = wanted -- before: changing the layout brings us back here
         turnBarsOn()
@@ -1343,7 +1402,6 @@ frame:SetScript("OnEvent", function(_, event)
             EditModeManagerFrame:HookScript("OnHide", apply)
         end
         db = StandardDB -- Core.lua has set it up by now
-        db.ctrlFree, db.placed, db.aligned = nil, nil, nil -- settings of earlier versions
     end
     apply()
     if event ~= "PLAYER_LOGIN" then

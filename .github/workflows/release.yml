@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Zip the addons
-        run: zip -r Standard.zip Standard StandardAuction StandardBags StandardContext
+        run: zip -r Standard.zip Standard StandardAuction StandardBags StandardContext StandardTrainer
       - name: Pack the Linux scripts
         run: chmod +x install-standard.sh update-standard.sh && tar -czf Standard-linux.tar.gz install-standard.sh update-standard.sh
       - name: Publish the release

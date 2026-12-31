@@ -18,8 +18,7 @@ shift, alt = false, false
 function IsShiftKeyDown() return shift end
 function IsAltKeyDown() return alt end
 Standard = { Glow = function() end, BarsOn = function() return barsOn end }
-asked, barButtons = {}, {}
-function Standard.SetPlacing(on) asked[#asked + 1] = on end
+barButtons = {}
 function Standard.SlotButtons() return barButtons end
 held, put = nil, {} -- what is on the cursor, and where things were put
 function GetCursorInfo() if held then return "macro", held end end
@@ -82,6 +81,7 @@ local function frame(kind, name)
     function f:SetAttribute(k, v) self.attributes[k] = v end
     function f:RegisterEvent(e) self.events[e] = true end
     function f:RegisterForClicks() end
+    function f:EnableGamePadStick(on) self.stick = on end
     function f:GetAttribute(k) return self.attributes[k] end
     function f:SetFrameStrata() end
     function f:ClearAllPoints() self.points = {} end
@@ -92,12 +92,16 @@ local function frame(kind, name)
     function f:GetHeight() return self.height or 0 end
     function f:SetAllPoints() end
     function f:SetClampedToScreen() end
+
     function f:CreateTexture()
         local t = {}
         for _, n in ipairs({ "SetAllPoints", "SetColorTexture", "SetAtlas", "SetShown", "SetSize", "SetPoint",
             "ClearAllPoints" }) do
             t[n] = function() end
         end
+        function t:SetAtlas(a) self.atlas = a end
+        self.textures = self.textures or {}
+        self.textures[#self.textures + 1] = t
         return t
     end
     function f:CreateFontString()
@@ -187,6 +191,9 @@ g = lua.globals()
 window_lua = (root / "Standard" / "Window.lua").read_text(encoding="utf-8")
 bar_lua = window_lua[window_lua.index("local BAR = {"):window_lua.index("function Standard.Hint")]
 g.loadstring("local Standard = _G.Standard\n" + bar_lua, "Window.lua")()
+marks_lua = window_lua[window_lua.index("function Standard.ShoulderMarks"):window_lua.index("local function tabArt")]
+g.loadstring("local Standard = _G.Standard\n" + marks_lua, "Window.lua")()
+lua.execute("said = {} print = function(line) said[#said + 1] = tostring(line) end")  # what Lua prints
 g.loadstring(source, "Focus.lua")("Standard")
 ticker = [f for f in g.frames.values() if f.scripts.OnUpdate is not None][0]
 
@@ -322,9 +329,6 @@ check("a frame drawn before the game is locked does not take the keys back",
       g.bound("PADDUP") is None and g.bound("PAD1") is None and g.bound("PAD2") == "TOGGLEGAMEMENU")
 g.inCombat = True
 tick()
-g.later[len(g.later)]()
-check("what was held in the fight is recorded for later",
-      g.StandardDB.fight["keys"].PADDUP == "" and g.StandardDB.fight["keys"].PAD2 == "TOGGLEGAMEMENU")
 g.inCombat = False
 ticker.scripts.OnEvent(ticker, "PLAYER_REGEN_ENABLED")
 tick()
@@ -379,6 +383,12 @@ g.StandardActionsWindow.selectedTab = 2
 tick()
 check("from tab to tab", turner("Next").name == "Tab3" and turner("Previous").name == "Tab1")
 g.StandardActionsWindow.selectedTab = 1
+tick()
+# The bar of prompts has pictures of its own: the marks are a frame holding just the two.
+marks = [[t.atlas for t in f.textures.values()] for f in g.frames.values() if f.textures]
+check("LB and RB are pictured by the tabs, and not in the bar",
+      ["icon9", "icon10"] in marks
+      and not any(p.word == "Tabs" for p in g.named["StandardHints"].prompts.values()))
 g.large.disabled = True
 tick()
 check("a button greyed out by being pressed: the glow stays by it", name() == "Small")
@@ -393,10 +403,9 @@ g.small.standardChoice, g.small.disabled = None, False
 tick()
 press("PADDDOWN")
 check("down to a square", name() == "Square")
-check("the bars cannot be reached with nothing picked up", len(g.barButtons) == 1 and len(g.asked) == 0)
+check("the bars cannot be reached with nothing picked up", len(g.barButtons) == 1)
 g.held = 5
 tick()
-check("picked up: every bar is shown", list(g.asked.values()) == [True])
 press("PADDDOWN")
 check("and the glow can go down to them, A now putting it there",
       g.bound("PAD1") == "StandardPlaceButton:LeftButton" and g.bound("8") == "StandardPlaceButton:LeftButton")
@@ -404,14 +413,13 @@ g.named["StandardPlaceButton"].scripts.OnClick(g.named["StandardPlaceButton"])
 check("on that slot", list(g.put.values()) == [61])
 tick()
 check("then back to the square it came from",
-      name() == "Square" and g.bound("PAD1") == "StandardSelectButton:LeftButton"
-      and list(g.asked.values()) == [True, False])
+      name() == "Square" and g.bound("PAD1") == "StandardSelectButton:LeftButton")
 g.held = 6
 tick()
 g.StandardActionsWindow.shown = False
 tick()
 check("closing the window puts down what was picked up",
-      g.held is None and list(g.asked.values()) == [True, False, True, False])
+      g.held is None)
 check("and the shoulders target again", all(g.bound(k) is None for k in ("PADLSHOULDER", "9", "PADRSHOULDER", "0")))
 
 # A window like the character window: tabs down its side that are not buttons, told apart by their
@@ -515,8 +523,39 @@ press("PADDDOWN")
 check("at its edge the list scrolls", list(g.wheeled.values()) == [-1] and name() == "Row2")
 press("PADDDOWN")
 check("and at its end the glow leaves it", name() == "Below")
+
+# The right stick scrolls the list too.
+pad = g.named["StandardStick"]
+
+
+def stick(which, y):
+    return pad.scripts.OnGamePadStick(pad, which, 0, y)
+
+
+lua.execute("""list.at, wheeled = 0, {}
+list.scripts.OnMouseWheel = function(_, delta) wheeled[#wheeled + 1] = delta list.at = list.at - delta / 4 end""")
+check("the right stick is heard while the glow is up, and the camera has it too",
+      pad.stick is True and stick("Camera", -1.0) is True)
+tick(0.01)
+check("pushed down, the window's list scrolls at once, the glow staying on a button outside it",
+      list(g.wheeled.values()) == [-1] and name() == "Below")
+tick(0.01)
+tick(0.1)
+check("and goes on at a steady rate", list(g.wheeled.values()) == [-1, -1])
+stick("Camera", 0)
+tick(0.5)
+check("let go, it stops", len(g.wheeled) == 2)
+stick("Camera", 0.2)
+stick("Movement", 1.0)
+tick(0.5)
+check("a nudge, or the other stick, does nothing", len(g.wheeled) == 2)
+stick("Camera", 1.0)
+tick(0.01)
+check("pushed up it goes back", list(g.wheeled.values()) == [-1, -1, 1])
+stick("Camera", 0)
 lua.execute("QuestFrame.shown = false panels.left = nil")
 tick()
+check("with no window the stick is not listened to", pad.stick is False)
 
 # A drop-down list comes before the window it dropped from.
 lua.execute("""
@@ -531,7 +570,8 @@ tick()
 check("then the window again", name() == "Option1")
 lua.execute("GossipFrame.shown = false panels.left = nil")
 tick()
-check("nothing went wrong while looking at windows", g.StandardDB.windows.problem is None)
+check("nothing went wrong while looking at windows",
+      not any("could not read a window" in line for line in g.said.values()))
 
 lua.execute("GossipFrame.shown = false panels.left = nil bagsOpen = false")
 tick()
@@ -653,7 +693,8 @@ def hit(name):
 
 hit("StandardItemMore")
 menu = g.menus[1]
-check("Y offers move, split and delete", [menu[i].text for i in range(1, 4)] == ["Move", "Split in half", "Delete..."])
+check("Y offers move, a button, split and delete",
+      [menu[i].text for i in range(1, 5)] == ["Move", "Bind", "Split in half", "Delete..."])
 menu["Split in half"]()
 check("split takes half", g.split == 3)
 menu["Delete..."]()
@@ -689,6 +730,7 @@ check("the bags open on their first item", on(13))
 
 # A trigger held in the bags: the glow goes to the buttons over them, and back when it is let go.
 lua.execute("junk = button(ContainerFrameCombinedBags, 'StandardBagsJunkButton', 84, 560)"
+            " junk.standardByTrigger = 'Clean up'"
             " sorter = button(ContainerFrameCombinedBags, 'BagItemAutoSortButton', 126, 560)")
 tick()
 go(23)
@@ -715,7 +757,8 @@ tick()
 check("a window without those buttons is left as it is", on(23) and g.bound("SHIFT-PADDUP") is None)
 lua.execute("shift = false")
 tick()
-lua.execute("price = button(ContainerFrameCombinedBags, 'StandardAuctionSortPrice', 84, 560) alt = true")
+lua.execute("price = button(ContainerFrameCombinedBags, 'StandardAuctionSortPrice', 84, 560)"
+            " price.standardByTrigger = true alt = true")
 tick()
 check("a trigger goes to what a list of ours is sorted by", g.rawequal(lit(), g.price))
 lua.execute("alt = false")
@@ -863,7 +906,7 @@ end
 """)
 tick()
 check("on a spell Y puts it on a button", name() == "Book1" and g.bound("PAD4") == "StandardItemMore"
-      and g.bound("PAD3") is None and says("Cast", "a") and says("Put on a button", "y"))
+      and g.bound("PAD3") is None and says("Cast", "a") and says("Bind", "y"))
 check("and says it holds Y, so that interact leaves it alone",
       g.Standard.taken["PAD4"] and g.Standard.taken["6"] and not g.Standard.taken["PAD3"])
 hit("StandardItemMore")
@@ -873,6 +916,43 @@ press("PADDRIGHT")
 check("a spell that is only ever on has neither", name() == "Book2" and g.bound("PAD4") is None
       and not any("Cast" in h for h in hints()))
 lua.execute("PlayerSpellsFrame.shown = false panels.center = nil")
+tick()
+
+# A spell on the professions page, and anything else the mouse can drag.
+lua.execute("""
+pickedUp, bound_items, held = {}, {}, nil
+GetCursorInfo = function() return held end
+ClearCursor = function() held = nil end
+book = window("ProfBook") UISpecialFrames[#UISpecialFrames + 1] = "ProfBook"
+page = CreateFrame("Frame") page.parent = book page.spellOffset = 10
+book.children[#book.children + 1] = page
+prof = button(page, "ProfSpell", 100, 300) prof.id = 1
+prof.UpdateDragSpell = function() end
+prof.GetID = function(self) return self.id end
+thing = button(book, "Thing", 200, 300)
+thing:SetScript("OnDragStart", function() held = "item" end)
+coin = button(book, "Coin", 300, 300)
+coin:SetScript("OnDragStart", function() held = "money" end)
+book.shown = true
+""")
+tick()
+print("DEBUG", name(), g.bound("PAD4"), hints())
+check("a spell on the professions page takes Y", name() == "ProfSpell" and g.bound("PAD4") == "StandardItemMore"
+      and says("Bind", "y"))
+hit("StandardItemMore")
+g.bound_items[1].pickup()
+check("picked up from its place in the book", list(g.pickedUp.values()) == [11])
+press("PADDRIGHT")
+check("so does anything the mouse can drag", name() == "Thing" and says("Bind", "y"))
+hit("StandardItemMore")
+g.bound_items[2].pickup()
+check("by the game's own drag", g.held == "item")
+lua.execute("held = nil")
+press("PADDRIGHT")
+hit("StandardItemMore")
+g.bound_items[3].pickup()
+check("and what no button takes is put back", name() == "Coin" and g.held is None)
+lua.execute("book.shown = false GetCursorInfo = function() end")
 tick()
 
 # A submenu.
@@ -908,7 +988,7 @@ check("with a tip up B closes it, and the D-pad and A stay the bars'",
 check("by the tip's own button", g.bound("PAD2") == "StandardDismissButton" and g.bound("PADDUP") is None
       and g.bound("PAD1") is None
       and g.rawequal(g.named["StandardDismissButton"].attributes.clickbutton, g.tipFrame.OkayButton)
-      and says("Close this tip", "b"))
+      and says("Close", "b"))
 lua.execute("tipFrame.shown = false")
 tick(1)
 check("and B is Cancel again once it has gone", g.bound("PAD2") is None and hints() == [])
@@ -927,6 +1007,32 @@ tick()
 check("such a square says what A does, and offers More",
       says("Pick up", "a") and says("More", "y") and g.bound("PAD4") == "StandardItemMore")
 lua.execute("slotWindow.shown = false")
+tick()
+
+# A popup of ours over a window: the glow is its alone, and goes back where it was afterwards.
+lua.execute("""
+bookWindow = window("BookWindow") UISpecialFrames[#UISpecialFrames + 1] = "BookWindow"
+firstSquare = button(bookWindow, "FirstSquare", 100, 200)
+petSquare = button(bookWindow, "PetSquare", 100, 100)
+padWindow = window("PadWindow")
+round = button(padWindow, "RoundSquare", 120, 120)
+round.standardStart = true
+Standard.AddPopup("PadWindow")
+bookWindow.shown = true
+""")
+tick()
+lua.execute("Standard.MoveFocus(0, -1)")
+tick()
+lua.execute("padWindow.shown = true")
+tick()
+lit = [f for f in g.frames.values()
+       if f.shown is not False and f.points and g.rawequal(f.points["TOPLEFT"], g.round)]
+check("a popup of ours takes the glow", len(lit) == 1)
+lua.execute("padWindow.shown = false Standard.Light(petSquare)")
+tick()
+check("and it goes back to the square that opened it",
+      g.rawequal(lit[0].points["TOPLEFT"], g.petSquare))
+lua.execute("bookWindow.shown = false")
 tick()
 
 print()
